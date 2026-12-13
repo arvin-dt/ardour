@@ -364,11 +364,9 @@ void
 MiniLab3::send_device_inquiry ()
 {
 	/* Standard MIDI universal device inquiry. The reply's Family ID /
-	 * Family Member ID fields would let us positively identify a
-	 * MiniLab 3 (as opposed to just matching on MIDI port name), but
-	 * those ID values aren't confirmed yet without hardware in hand.
-	 * For now this just logs whatever comes back, to capture the real
-	 * values the first time this runs against an actual device.
+	 * Family Member ID fields are checked in handle_midi_sysex() against
+	 * the values confirmed against real hardware, as a sanity check on
+	 * top of the MIDI port-name match done in probe().
 	 */
 	DEBUG_TRACE (DEBUG::MiniLab3, "sending device inquiry\n");
 	write (MidiByteArray (6, 0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7));
@@ -385,6 +383,15 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 	    buf[5] == 0x00 && buf[6] == 0x20 && buf[7] == 0x6b) {
 		DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("device inquiry reply, family=%1 %2 member=%3 %4\n",
 		                                               (int) buf[8], (int) buf[9], (int) buf[10], (int) buf[11]));
+
+		if (buf[8] != MINILAB3_FAMILY_LO || buf[9] != MINILAB3_FAMILY_HI ||
+		    buf[10] != MINILAB3_MEMBER_LO || buf[11] != MINILAB3_MEMBER_HI) {
+			PBD::warning << string_compose (_("MiniLab3: device inquiry reply (family %1 %2, member %3 %4) does not "
+			                                   "match the confirmed MiniLab 3 identity -- the MIDI port matched by "
+			                                   "name may belong to a different Arturia device"),
+			                                 (int) buf[8], (int) buf[9], (int) buf[10], (int) buf[11])
+			         << endmsg;
+		}
 	}
 }
 

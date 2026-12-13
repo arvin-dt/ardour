@@ -74,7 +74,7 @@ static ControlProtocolDescriptor minilab3_descriptor = {
 	/* name       */ "Arturia MiniLab 3",
 	/* id         */ "uri://ardour.org/surfaces/minilab3:0",
 	/* module     */ 0,
-	/* available  */ 0,
+	/* available  */ MiniLab3::available,
 	/* probe_port */ probe_minilab3_midi_protocol,
 	/* match usb  */ MiniLab3::match_usb,
 	/* initialize */ new_minilab3,

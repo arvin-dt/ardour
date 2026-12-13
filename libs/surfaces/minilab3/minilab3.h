@@ -91,6 +91,17 @@ class MiniLab3 : public MIDISurface
 		ARTURIA_MINILAB3_PID  = 0x220b,
 	};
 
+	/* MIDI universal device inquiry identity reply fields (Family ID /
+	 * Family Member ID, each low byte then high byte), confirmed via
+	 * send_device_inquiry() / handle_midi_sysex() against real hardware.
+	 */
+	enum {
+		MINILAB3_FAMILY_LO = 0x02,
+		MINILAB3_FAMILY_HI = 0x00,
+		MINILAB3_MEMBER_LO = 0x04,
+		MINILAB3_MEMBER_HI = 0x04,
+	};
+
 	/* Button / pad identifiers for the RGB-color SysEx command. */
 	enum PadID {
 		Shift = 0x00,
