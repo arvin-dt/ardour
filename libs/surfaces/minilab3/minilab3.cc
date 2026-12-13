@@ -320,6 +320,7 @@ MiniLab3::set_active (bool yn)
 int
 MiniLab3::begin_using_device ()
 {
+	MIDISurface::begin_using_device ();
 	send_device_inquiry ();
 	send_init_sequence ();
 	transport_state_changed ();
@@ -358,7 +359,7 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 int
 MiniLab3::stop_using_device ()
 {
-	return 0;
+	return MIDISurface::stop_using_device ();
 }
 
 void
