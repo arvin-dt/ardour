@@ -226,7 +226,11 @@ if [ "$ISSUES" = 0 ]; then
 else
 	info "$ISSUES item(s) flagged above"
 fi
-[ "$NEED_RELOGIN" = 1 ] && warn "Log out and back in for group and limit changes to apply"
+if [ "$NEED_RELOGIN" = 1 ]; then
+	since=$(ps -o lstart= -p "$(pgrep -u "$USER" -o -x gnome-shell || pgrep -u "$USER" -o systemd)" 2>/dev/null)
+	warn "Log out of the desktop and back in (or reboot) for group and limit changes to apply"
+	info "  A new terminal or locking the screen is not enough${since:+; this session started $since}"
+fi
 [ "$NEED_REBOOT" = 1 ] && warn "Reboot for the kernel options to apply"
 [ "$CHECK_ONLY" = 1 ] && [ "$ISSUES" != 0 ] && info "Run 'make realtime' to apply fixes"
 exit 0

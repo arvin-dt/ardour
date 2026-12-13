@@ -27,7 +27,7 @@
 #   UPSTREAM         repository used to fetch release tags
 #   DIST             output folder for `make package` (default: dist)
 #   JACK             pipewire (default when pw-jack exists) or none
-#   JACK_PERIOD      PipeWire buffer size in samples (default: 512)
+#   JACK_PERIOD      PipeWire buffer size, forced while Ardour runs (default: 512)
 #   JACK_RATE        PipeWire sample rate (default: 48000)
 #
 # PREFIX is fixed at configure time; to change it run
@@ -62,6 +62,15 @@ JACK_PERIOD ?= 512
 JACK_RATE   ?= 48000
 JACK_CMD     = pw-jack -p $(JACK_PERIOD) -s $(JACK_RATE)
 LAUNCH       = $(if $(filter pipewire,$(JACK)),$(JACK_CMD))
+# PIPEWIRE_QUANTUM (set by pw-jack -p) is only a request: another app can
+# keep the graph at a larger buffer. Force the size while Ardour runs and
+# release it on exit, Ctrl-C included.
+PW_SETTINGS  = pw-metadata -n settings 0
+PW_RELEASE   = $(PW_SETTINGS) clock.force-quantum 0 >/dev/null; $(PW_SETTINGS) clock.force-rate 0 >/dev/null
+PW_FORCE     = trap '$(PW_RELEASE)' EXIT INT TERM; \
+	$(PW_SETTINGS) clock.force-quantum $(JACK_PERIOD) >/dev/null; \
+	$(PW_SETTINGS) clock.force-rate $(JACK_RATE) >/dev/null;
+FORCE        = $(if $(filter pipewire,$(JACK)),$(PW_FORCE))
 JACK_LAUNCHER = ardour$(MAJOR)-jack
 
 DIST     ?= dist
@@ -119,13 +128,13 @@ check-realtime:
 	@bash tools/realtime-check.sh --check
 
 run: build
-	cd gtk2_ardour && $(LAUNCH) ./ardev
+	cd gtk2_ardour && $(FORCE) $(LAUNCH) ./ardev
 
 jack: check-jack
 	$(MAKE) run JACK=pipewire
 
 debug: build
-	cd gtk2_ardour && $(LAUNCH) ./ardbg
+	cd gtk2_ardour && $(FORCE) $(LAUNCH) ./ardbg
 
 check-jack:
 	@test -n "$(PW_JACK)" || { echo "pw-jack not found: sudo apt install pipewire-jack"; exit 1; }
@@ -135,9 +144,14 @@ check-jack:
 define write_jack_launcher
 	printf '%s\n' '#!/bin/sh' \
 		'# Run Ardour with PipeWire as the JACK server. Override the buffer' \
-		'# with PIPEWIRE_QUANTUM, e.g. PIPEWIRE_QUANTUM=256/48000 $(JACK_LAUNCHER)' \
-		'export PIPEWIRE_QUANTUM="$${PIPEWIRE_QUANTUM:-$(JACK_PERIOD)/$(JACK_RATE)}"' \
-		'exec pw-jack "$(CFG_PREFIX)/bin/ardour$(MAJOR)" "$$@"' \
+		'# and sample rate, forced while Ardour runs, e.g.' \
+		'#   ARDOUR_JACK_PERIOD=256 $(JACK_LAUNCHER)' \
+		'q=$${ARDOUR_JACK_PERIOD:-$(JACK_PERIOD)}' \
+		'r=$${ARDOUR_JACK_RATE:-$(JACK_RATE)}' \
+		"trap '$(PW_RELEASE)' EXIT INT TERM" \
+		'$(PW_SETTINGS) clock.force-quantum "$$q" >/dev/null' \
+		'$(PW_SETTINGS) clock.force-rate "$$r" >/dev/null' \
+		'PIPEWIRE_QUANTUM="$$q/$$r" pw-jack "$(CFG_PREFIX)/bin/ardour$(MAJOR)" "$$@"' \
 		> build/$(JACK_LAUNCHER)
 	$(2) install -D -m 755 build/$(JACK_LAUNCHER) $(1)$(CFG_PREFIX)/bin/$(JACK_LAUNCHER)
 endef
