@@ -225,7 +225,17 @@ AsyncMIDIPort::write (const MIDI::byte * msg, size_t msglen, MIDI::timestamp_t t
 		return ret;
 	}
 
-	if (!is_process_thread()) {
+	if (!is_process_thread() || !_currently_in_cycle) {
+
+		/* Backends may run port-connection housekeeping (e.g. hotplug
+		 * detection in CoreAudio's pre_process()) on the process thread
+		 * but outside of an actual cycle_start()/cycle_end() bracket.
+		 * is_process_thread() alone can't distinguish that case from a
+		 * real realtime write, so also check _currently_in_cycle: if
+		 * we're not inside a cycle, queue through the FIFO exactly as a
+		 * non-process-thread caller would, and it will be flushed at
+		 * the next cycle_start().
+		 */
 
 		/* this is the best estimate of "when" this MIDI data is being
 		 * delivered
