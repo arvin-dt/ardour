@@ -153,3 +153,4 @@ waf3-*
 
 # misc custom files git should ignore
 /local
+/dist/

@@ -3,7 +3,13 @@
 #   make deps        install build dependencies (Debian/Ubuntu, needs sudo)
 #   make             fetch version tags if missing, configure, and build
 #   make run         run the freshly built Ardour from the build tree
-#   make install     install to PREFIX (default /usr/local)
+#                    (through PipeWire's JACK when pw-jack is installed)
+#   make jack        same as run, but require PipeWire's JACK (pw-jack)
+#   make debug       run under gdb, the same way as `make run`
+#   make install     install to the configured PREFIX (uses sudo if needed),
+#                    plus an ardour<N>-jack launcher that uses PipeWire's JACK
+#   make uninstall   remove what `make install` put there
+#   make package     build dist/ardour-<version>-<arch>.deb and .tar.xz
 #   make clean       remove build objects (keeps configuration)
 #   make distclean   remove the whole build directory
 #
@@ -13,6 +19,13 @@
 #   PREFIX           install prefix (default: /usr/local)
 #   CONFIG_FLAGS     extra flags for `waf configure` (default: --optimize)
 #   UPSTREAM         repository used to fetch release tags
+#   DIST             output folder for `make package` (default: dist)
+#   JACK             pipewire (default when pw-jack exists) or none
+#   JACK_PERIOD      PipeWire buffer size in samples (default: 512)
+#   JACK_RATE        PipeWire sample rate (default: 48000)
+#
+# PREFIX is fixed at configure time; to change it run
+# `make reconfigure PREFIX=/opt/ardour`, then build and install/package.
 
 PYTHON       ?= python3
 WAF          := $(PYTHON) ./waf
@@ -24,6 +37,33 @@ UPSTREAM     ?= https://github.com/Ardour/ardour.git
 # waf writes this file at the end of a successful configure.
 CONFIG_STAMP := build/c4che/_cache.py
 
+# Values recorded by configure (recursively expanded: read when used).
+cfg = $(shell sed -n "s/^$(1) = '\(.*\)'$$/\1/p" $(CONFIG_STAMP) 2>/dev/null)
+CFG_PREFIX  = $(call cfg,PREFIX)
+VERSION     = $(call cfg,VERSION)
+MAJOR       = $(call cfg,MAJOR)
+
+# Install with sudo only when the prefix is not writable by us.
+SUDO = $(shell d='$(CFG_PREFIX)'; while [ ! -e "$$d" ]; do d=$$(dirname "$$d"); done; \
+	[ -w "$$d" ] || echo sudo)
+
+# Without pipewire-jack, libjack.so.0 is JACK2's and needs a running jackd.
+# pw-jack points Ardour at PipeWire's libjack instead, so choosing "JACK"
+# in Ardour's Audio/MIDI Setup talks to PipeWire.
+PW_JACK     := $(shell command -v pw-jack 2>/dev/null)
+JACK        ?= $(if $(PW_JACK),pipewire,none)
+JACK_PERIOD ?= 512
+JACK_RATE   ?= 48000
+JACK_CMD     = pw-jack -p $(JACK_PERIOD) -s $(JACK_RATE)
+LAUNCH       = $(if $(filter pipewire,$(JACK)),$(JACK_CMD))
+JACK_LAUNCHER = ardour$(MAJOR)-jack
+
+DIST     ?= dist
+ARCH     := $(shell dpkg --print-architecture 2>/dev/null || uname -m)
+PKGNAME   = ardour$(MAJOR)
+PKGBASE   = ardour-$(VERSION)-$(ARCH)
+STAGE     = build/package-root
+
 APT_DEPS := \
 	python-is-python3 libboost-dev libglibmm-2.4-dev libgtk2.0-dev \
 	libcairomm-1.0-dev libpangomm-1.4-dev libpango1.0-dev libfontconfig-dev \
@@ -34,7 +74,7 @@ APT_DEPS := \
 	libusb-1.0-0-dev libhidapi-dev libwebsockets-dev libfluidsynth-dev \
 	libcppunit-dev
 
-.PHONY: all build configure reconfigure tags deps run install uninstall clean distclean
+.PHONY: all build configure reconfigure tags deps run jack debug check-jack install uninstall package clean distclean
 
 all: build
 
@@ -63,16 +103,63 @@ deps:
 	sudo apt install $(APT_DEPS)
 
 run: build
-	cd gtk2_ardour && ./ardev
+	cd gtk2_ardour && $(LAUNCH) ./ardev
 
+jack: check-jack
+	$(MAKE) run JACK=pipewire
+
+debug: build
+	cd gtk2_ardour && $(LAUNCH) ./ardbg
+
+check-jack:
+	@test -n "$(PW_JACK)" || { echo "pw-jack not found: sudo apt install pipewire-jack"; exit 1; }
+
+# A launcher that runs the installed Ardour through PipeWire's JACK.
+# $(1) = root to write into ('' for the live system, or the staging folder).
+define write_jack_launcher
+	printf '%s\n' '#!/bin/sh' \
+		'# Run Ardour with PipeWire as the JACK server. Override the buffer' \
+		'# with PIPEWIRE_QUANTUM, e.g. PIPEWIRE_QUANTUM=256/48000 $(JACK_LAUNCHER)' \
+		'export PIPEWIRE_QUANTUM="$${PIPEWIRE_QUANTUM:-$(JACK_PERIOD)/$(JACK_RATE)}"' \
+		'exec pw-jack "$(CFG_PREFIX)/bin/ardour$(MAJOR)" "$$@"' \
+		> build/$(JACK_LAUNCHER)
+	$(2) install -D -m 755 build/$(JACK_LAUNCHER) $(1)$(CFG_PREFIX)/bin/$(JACK_LAUNCHER)
+endef
+
+# Build as the normal user first, so sudo never compiles or owns build files.
 install: build
-	$(WAF) install
+	$(SUDO) $(WAF) install
+	$(call write_jack_launcher,,$(SUDO))
 
-uninstall:
-	$(WAF) uninstall
+uninstall: $(CONFIG_STAMP)
+	$(SUDO) $(WAF) uninstall
+	$(SUDO) rm -f $(CFG_PREFIX)/bin/$(JACK_LAUNCHER)
+
+# Installs into a staging folder and packs it. The package depends on this
+# machine's system libraries (it is not Ardour's self-contained bundle,
+# which needs Ardour's private GTK stack, see tools/linux_packaging).
+package: build
+	rm -rf $(STAGE)
+	$(WAF) install --destdir=$(CURDIR)/$(STAGE)
+	$(call write_jack_launcher,$(STAGE),)
+	mkdir -p $(DIST) $(STAGE)/DEBIAN
+	printf '%s\n' \
+		'Package: $(PKGNAME)' \
+		'Version: $(VERSION)' \
+		'Architecture: $(ARCH)' \
+		'Maintainer: local build <root@localhost>' \
+		'Section: sound' \
+		'Priority: optional' \
+		'Recommends: pipewire-jack' \
+		'Description: Ardour $(VERSION) digital audio workstation (local build)' \
+		' Built from git $(shell git describe --always HEAD) and installed under $(CFG_PREFIX).' \
+		> $(STAGE)/DEBIAN/control
+	fakeroot dpkg-deb --build -Zxz $(STAGE) $(DIST)/$(PKGBASE).deb
+	tar -C $(STAGE) --exclude=./DEBIAN --owner=0 --group=0 -cJf $(DIST)/$(PKGBASE).tar.xz .
+	@echo "Packages written to $(DIST)/:"; ls -lh $(DIST)/$(PKGBASE).*
 
 clean:
 	-$(WAF) clean
 
 distclean:
-	rm -rf build
+	rm -rf build $(DIST)
