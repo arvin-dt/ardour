@@ -1,0 +1,27 @@
+#!/usr/bin/env python
+from waflib.extras import autowaf as autowaf
+import os
+
+minilab3_sources = [
+    'minilab3.cc',
+]
+
+def options(opt):
+    pass
+
+def configure(conf):
+    autowaf.check_pkg(conf, 'pangomm-1.4', uselib_store='PANGOMM', atleast_version='1.4', mandatory=True)
+    autowaf.check_pkg(conf, 'cairomm-1.0', uselib_store='CAIROMM', atleast_version='1.8.4', mandatory=True)
+
+def build(bld):
+    obj = bld (features = 'cxx cxxshlib')
+    obj.source         = list (minilab3_sources)
+    obj.source        += [ 'minilab3_interface.cc' ]
+    obj.defines        = [ 'PACKAGE="ardour_minilab3"' ]
+    obj.defines       += [ 'ARDOURSURFACE_DLL_EXPORTS' ]
+    obj.includes       = [ '.' ]
+    obj.name           = 'libardour_minilab3'
+    obj.target         = 'ardour_minilab3'
+    obj.uselib         = 'CAIROMM PANGOMM SIGCPP XML OSX GLIBMM GIOMM ARCHIVE'
+    obj.use            = 'libardour libardour_cp libardour_midisurface libgtkmm2ext libpbd libevoral libcanvas libtemporal'
+    obj.install_path   = os.path.join (bld.env['LIBDIR'], 'surfaces')
