@@ -33,6 +33,7 @@
 #include "ardour/debug.h"
 #include "ardour/gain_control.h"
 #include "ardour/mute_control.h"
+#include "ardour/selection.h"
 #include "ardour/session.h"
 #include "ardour/stripable.h"
 
@@ -157,10 +158,29 @@ MiniLab3::note_to_pad_index (int note_number) const
 void
 MiniLab3::switch_bank (uint32_t base)
 {
+	/* don't move to a bank with no tracks in it at all -- several
+	 * relative-encoder ticks can arrive for a single physical turn, and
+	 * without this we could run bank_start past the last track with no
+	 * way back except turning the other way just as many times.
+	 */
+	if (!session->get_remote_nth_stripable (base, PresentationInfo::Flag (PresentationInfo::Route))) {
+		return;
+	}
+
 	bank_start = base;
 
 	for (int n = 0; n < 8; ++n) {
 		strips[n] = session->get_remote_nth_stripable (base + n, PresentationInfo::Flag (PresentationInfo::Route));
+	}
+}
+
+void
+MiniLab3::select_adjacent_track (int delta)
+{
+	if (delta > 0) {
+		session->selection ().select_next_stripable (true, true);
+	} else if (delta < 0) {
+		session->selection ().select_prev_stripable (true, true);
 	}
 }
 
@@ -189,7 +209,17 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		return;
 
 	case CCEncoderSW:
-		if (val != 0 && strips[0]) {
+		/* On real hardware, holding Shift repurposes this CC to also
+		 * carry relative rotation ticks (same ~55-72 range as
+		 * CCEncoder above) for track browsing. Shift + Press is a
+		 * separate CC (CCArmSelectedTrack); this one's press/release
+		 * value (127/0) is just the plain, unshifted encoder click.
+		 */
+		if (val >= 65) {
+			select_adjacent_track (1);
+		} else if (val <= 62) {
+			select_adjacent_track (-1);
+		} else if (val != 0 && strips[0]) {
 			std::shared_ptr<AutomationControl> ac = strips[0]->rec_enable_control ();
 			if (ac) {
 				ac->set_value (!ac->get_value (), Controllable::NoGroup);
@@ -197,27 +227,39 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		}
 		return;
 
+	case CCArmSelectedTrack:
+		if (val != 0) {
+			std::shared_ptr<Stripable> s = first_selected_stripable ();
+			if (s) {
+				std::shared_ptr<AutomationControl> ac = s->rec_enable_control ();
+				if (ac) {
+					ac->set_value (!ac->get_value (), Controllable::NoGroup);
+				}
+			}
+		}
+		return;
+
 	case CCStop:
 		if (val != 0) {
-			session->request_stop ();
+			transport_stop ();
 		}
 		return;
 
 	case CCPlay:
 		if (val != 0) {
-			session->request_transport_speed (1.0);
+			session->request_roll ();
 		}
 		return;
 
 	case CCRecord:
 		if (val != 0) {
-			session->maybe_enable_record ();
+			set_record_enable (!get_record_enabled ());
 		}
 		return;
 
 	case CCLoop:
 		if (val != 0) {
-			session->request_play_loop (!session->get_play_loop ());
+			loop_toggle ();
 		}
 		return;
 

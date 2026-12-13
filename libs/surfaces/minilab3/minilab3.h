@@ -158,6 +158,13 @@ class MiniLab3 : public MIDISurface
 		CCKnob7      = 116,
 		CCKnob8      = 117,
 
+		/* Confirmed on real hardware: Shift + Press main encoder sends
+		 * this CC (127 on press, 0 on release), distinct from
+		 * CCEncoderSW (29), which only carries the plain click and the
+		 * shift-held relative rotation used for track browsing.
+		 */
+		CCArmSelectedTrack = 119,
+
 		/* Since firmware 1.1, these are sent by the pads when the
 		 * MiniLab 3's dedicated "Transport" Pad Bank is active (hold
 		 * Shift+Pad2 for a couple of seconds to toggle it on/off), not
@@ -186,6 +193,7 @@ class MiniLab3 : public MIDISurface
 	std::shared_ptr<ARDOUR::Stripable> strips[8];
 
 	void switch_bank (uint32_t base);
+	void select_adjacent_track (int delta);
 	int note_to_pad_index (int note_number) const;
 };
 
