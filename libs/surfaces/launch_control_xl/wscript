@@ -23,6 +23,6 @@ def build(bld):
     obj.includes = ['.', './launch_control_xl']
     obj.name = 'libardour_launch_control_xl'
     obj.target = 'ardour_launch_control_xl'
-    obj.uselib = 'SIGCPP XML OSX PANGOMM GLIBMM GIOMM'
+    obj.uselib = 'SIGCPP XML OSX PANGOMM GLIBMM GIOMM ARCHIVE'
     obj.use = 'libardour libardour_cp libpbd libevoral libcanvas libtemporal libytkmm'
     obj.install_path = os.path.join(bld.env['LIBDIR'], 'surfaces')

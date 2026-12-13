@@ -18,6 +18,6 @@ def build(bld):
     obj.includes     = ['.', '../libs']
     obj.name         = 'libardour_wiimote'
     obj.target       = 'ardour_wiimote'
-    obj.uselib       = 'CWIID XML GLIBMM GIOMM PANGOMM'
+    obj.uselib       = 'CWIID XML GLIBMM GIOMM PANGOMM ARCHIVE'
     obj.use          = 'libardour libardour_cp libgtkmm2ext libytkmm'
     obj.install_path = os.path.join(bld.env['LIBDIR'], 'surfaces')

@@ -20,7 +20,7 @@ def build(bld):
     obj.includes     = ['.', './midi_surface']
     obj.name         = 'libardour_midisurface'
     obj.target       = 'ardour_midisurface'
-    obj.uselib       = 'GLIB GLIBMM SIGCPP XML OSX'
+    obj.uselib       = 'GLIB GLIBMM SIGCPP XML OSX ARCHIVE'
     obj.use          = 'libardour libardour_cp libpbd libevoral libmidipp libtemporal'
     obj.install_path = bld.env['LIBDIR']
 

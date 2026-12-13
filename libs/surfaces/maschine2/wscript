@@ -30,6 +30,6 @@ def build(bld):
     obj.includes     = [ '.', './maschine2']
     obj.name         = 'libardour_maschine2'
     obj.target       = 'ardour_maschine2'
-    obj.uselib       = 'CAIROMM PANGOMM XML OSX GLIBMM GIOMM'
+    obj.uselib       = 'CAIROMM PANGOMM XML OSX GLIBMM GIOMM ARCHIVE'
     obj.use          = 'libardour libardour_cp libpbd libcanvas hidapi libgtkmm2ext libytkmm'
     obj.install_path = os.path.join(bld.env['LIBDIR'], 'surfaces')

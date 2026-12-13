@@ -35,6 +35,6 @@ def build(bld):
     obj.includes     = [ '.' ]
     obj.name         = 'libardour_us2400'
     obj.target       = 'ardour_us2400'
-    obj.uselib       = 'XML OSX PANGOMM GLIBMM GIOMM'
+    obj.uselib       = 'XML OSX PANGOMM GLIBMM GIOMM ARCHIVE'
     obj.use          = 'libardour libardour_cp libgtkmm2ext libytkmm'
     obj.install_path = os.path.join(bld.env['LIBDIR'], 'surfaces')

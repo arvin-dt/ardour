@@ -25,7 +25,7 @@ def build(bld):
     obj.includes       = ['.', ]
     obj.name           = 'libardour_launchpad_mini'
     obj.target         = 'ardour_launchpad_mini'
-    obj.uselib         = 'CAIROMM PANGOMM USB SIGCPP XML OSX GLIBMM GIOMM'
+    obj.uselib         = 'CAIROMM PANGOMM USB SIGCPP XML OSX GLIBMM GIOMM ARCHIVE'
     obj.use            = 'libardour libardour_cp libardour_midisurface libgtkmm2ext libpbd libevoral libcanvas libtemporal libytkmm'
     obj.install_path   = os.path.join(bld.env['LIBDIR'], 'surfaces')
 
@@ -37,6 +37,6 @@ def build(bld):
     obj.includes       = ['.', ]
     obj.name           = 'libardour_launchpad_x'
     obj.target         = 'ardour_launchpad_x'
-    obj.uselib         = 'CAIROMM PANGOMM USB SIGCPP XML OSX GLIBMM GIOMM'
+    obj.uselib         = 'CAIROMM PANGOMM USB SIGCPP XML OSX GLIBMM GIOMM ARCHIVE'
     obj.use            = 'libardour libardour_cp libardour_midisurface libgtkmm2ext libpbd libevoral libcanvas libtemporal libytkmm'
     obj.install_path   = os.path.join(bld.env['LIBDIR'], 'surfaces')

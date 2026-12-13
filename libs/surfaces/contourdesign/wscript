@@ -21,6 +21,6 @@ def build(bld):
     obj.includes     = ['.', '../libs', '../../widgets']
     obj.name         = 'libardour_contourdesign'
     obj.target       = 'ardour_contourdesign'
-    obj.uselib       = 'USB XML OSX PANGOMM GLIBMM GIOMM'
+    obj.uselib       = 'USB XML OSX PANGOMM GLIBMM GIOMM ARCHIVE'
     obj.use          = 'libardour libardour_cp libgtkmm2ext libpbd libwidgets libytkmm'
     obj.install_path = os.path.join(bld.env['LIBDIR'], 'surfaces')
