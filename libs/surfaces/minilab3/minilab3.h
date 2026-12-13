@@ -111,6 +111,7 @@ class MiniLab3 : public MIDISurface
 
 	int begin_using_device ();
 	int stop_using_device ();
+	void connect_session_signals ();
 
 	void send_init_sequence ();
 	void set_pad_color (PadID id, uint8_t r, uint8_t g, uint8_t b);

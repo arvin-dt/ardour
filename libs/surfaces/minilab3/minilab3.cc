@@ -123,10 +123,16 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 		DEBUG_TRACE (DEBUG::MiniLab3, "auto-probe found no matching port\n");
 	}
 
+	switch_bank (0);
+}
+
+void
+MiniLab3::connect_session_signals ()
+{
+	MIDISurface::connect_session_signals ();
+
 	session->RecordStateChanged.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::record_state_changed, this), this);
 	session->TransportStateChange.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::transport_state_changed, this), this);
-
-	switch_bank (0);
 }
 
 void
