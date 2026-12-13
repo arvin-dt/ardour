@@ -1,7 +1,13 @@
 # Convenience wrapper around Ardour's waf build.
 #
+#   make help        show this help
 #   make deps        install build dependencies (Debian/Ubuntu, needs sudo)
+#   make realtime    check the system for low-latency audio and offer fixes
+#                    (realtime group, locked memory, kernel, CPU power);
+#                    asks before each change
+#   make check-realtime  the same checks, changing nothing
 #   make             fetch version tags if missing, configure, and build
+#   make reconfigure re-run configure (after changing PREFIX or CONFIG_FLAGS)
 #   make run         run the freshly built Ardour from the build tree
 #                    (through PipeWire's JACK when pw-jack is installed)
 #   make jack        same as run, but require PipeWire's JACK (pw-jack)
@@ -11,7 +17,7 @@
 #   make uninstall   remove what `make install` put there
 #   make package     build dist/ardour-<version>-<arch>.deb and .tar.xz
 #   make clean       remove build objects (keeps configuration)
-#   make distclean   remove the whole build directory
+#   make distclean   remove the whole build directory and dist/
 #
 # Variables:
 #   PYTHON           interpreter used to run waf (default: python3)
@@ -74,9 +80,13 @@ APT_DEPS := \
 	libusb-1.0-0-dev libhidapi-dev libwebsockets-dev libfluidsynth-dev \
 	libcppunit-dev
 
-.PHONY: all build configure reconfigure tags deps run jack debug check-jack install uninstall package clean distclean
+.PHONY: all help build configure reconfigure tags deps realtime check-realtime run jack debug check-jack install uninstall package clean distclean
 
 all: build
+
+# Prints the comment block at the top of this file.
+help:
+	@sed -n '1,/^$$/{/^#/s/^# \{0,1\}//p}' $(firstword $(MAKEFILE_LIST))
 
 # Ardour derives its version from `git describe`. Forks often lack the
 # upstream release tags, which makes configure fail with
@@ -101,6 +111,12 @@ build: $(CONFIG_STAMP)
 
 deps:
 	sudo apt install $(APT_DEPS)
+
+realtime:
+	@bash tools/realtime-check.sh
+
+check-realtime:
+	@bash tools/realtime-check.sh --check
 
 run: build
 	cd gtk2_ardour && $(LAUNCH) ./ardev
