@@ -61,7 +61,13 @@ probe_minilab3_midi_protocol ()
 static std::map<std::string, std::vector<std::string>>
 enumerate_minilab3 ()
 {
-	return { { "Arturia", { "MiniLab 3" } } };
+	/* Ardour ships a factory Generic MIDI CC-binding map also named
+	 * "MiniLab 3" (share/midi_maps/Arturia_MiniLab_3.map), which also
+	 * enumerates under "Arturia" -- giving this surface a distinct leaf
+	 * name here avoids two identical-looking, functionally different
+	 * "MiniLab 3" entries in Preferences > Control Surfaces.
+	 */
+	return { { "Arturia", { "MiniLab 3 (native)" } } };
 }
 
 static ControlProtocolDescriptor minilab3_descriptor = {

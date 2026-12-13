@@ -75,6 +75,7 @@ namespace PBD {
 		LIBARDOUR_API extern DebugBits MIDISurface;
 		LIBARDOUR_API extern DebugBits MTC;
 		LIBARDOUR_API extern DebugBits MackieControl;
+		LIBARDOUR_API extern DebugBits MiniLab3;
 		LIBARDOUR_API extern DebugBits MidiClock;
 		LIBARDOUR_API extern DebugBits MidiDiskIO;
 		LIBARDOUR_API extern DebugBits MidiIO;

@@ -17,11 +17,14 @@
  */
 
 #include <regex>
+#include <sstream>
 
 #include "pbd/compose.h"
+#include "pbd/debug.h"
 #include "pbd/error.h"
 
 #include "ardour/audioengine.h"
+#include "ardour/debug.h"
 #include "ardour/session.h"
 
 #include "gtkmm2ext/gui_thread.h"
@@ -33,6 +36,8 @@
 using namespace ARDOUR;
 using namespace PBD;
 using namespace ArdourSurface;
+
+#include "pbd/abstract_ui.inc.cc" // instantiate template
 
 /* SysEx header common to every Arturia MiniLab 3 DAW-mode message:
  * F0 00 20 6B 7F 42 ... F7
@@ -68,7 +73,13 @@ MiniLab3::probe (std::string& i, std::string& o)
 		return false;
 	}
 
-	std::regex rx (X_("MiniLab ?3"), std::regex::extended | std::regex::icase);
+	/* The MiniLab 3 exposes four distinct MIDI ports (MIDI, DIN THRU,
+	 * MCU/HUI, ALV/Analog Lab V) that all share a "MiniLab[ ]3" prefix.
+	 * The DAW-mode SysEx protocol implemented here rides on the plain
+	 * "...MIDI" port specifically, so match that one exactly rather
+	 * than the whole family.
+	 */
+	std::regex rx (X_("MiniLab ?3 MIDI"), std::regex::extended | std::regex::icase);
 
 	auto is_minilab3 = [&rx](std::string const& s) {
 		std::string pn = AudioEngine::instance()->get_hardware_port_name_by_name (s);
@@ -94,8 +105,11 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 
 	std::string pn_in, pn_out;
 	if (probe (pn_in, pn_out)) {
+		DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("auto-probe connecting in='%1' out='%2'\n", pn_in, pn_out));
 		_async_in->connect (pn_in);
 		_async_out->connect (pn_out);
+	} else {
+		DEBUG_TRACE (DEBUG::MiniLab3, "auto-probe found no matching port\n");
 	}
 
 	session->RecordStateChanged.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::record_state_changed, this), this);
@@ -111,18 +125,20 @@ MiniLab3::~MiniLab3 ()
 std::string
 MiniLab3::input_port_name () const
 {
-	return X_(":MiniLab ?3");
+	return X_(":MiniLab ?3 MIDI");
 }
 
 std::string
 MiniLab3::output_port_name () const
 {
-	return X_(":MiniLab ?3");
+	return X_(":MiniLab ?3 MIDI");
 }
 
 int
 MiniLab3::set_active (bool yn)
 {
+	DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("set_active(%1) called, was active=%2\n", yn, active ()));
+
 	if (yn == active ()) {
 		return 0;
 	}
@@ -161,6 +177,7 @@ MiniLab3::send_device_inquiry ()
 	 * For now this just logs whatever comes back, to capture the real
 	 * values the first time this runs against an actual device.
 	 */
+	DEBUG_TRACE (DEBUG::MiniLab3, "sending device inquiry\n");
 	write (MidiByteArray (6, 0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7));
 }
 
@@ -173,8 +190,8 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 	 */
 	if (count >= 12 && buf[0] == 0xf0 && buf[1] == 0x7e && buf[3] == 0x06 && buf[4] == 0x02 &&
 	    buf[5] == 0x00 && buf[6] == 0x20 && buf[7] == 0x6b) {
-		std::cerr << "MiniLab3: device inquiry reply, family=" << std::hex << (int) buf[8] << " " << (int) buf[9]
-		           << " member=" << (int) buf[10] << " " << (int) buf[11] << std::dec << std::endl;
+		DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("device inquiry reply, family=%1 %2 member=%3 %4\n",
+		                                               (int) buf[8], (int) buf[9], (int) buf[10], (int) buf[11]));
 	}
 }
 
@@ -190,6 +207,17 @@ MiniLab3::sysex_write (MidiByteArray const& body)
 	MidiByteArray msg (sizeof (minilab3_header), const_cast<MIDI::byte*> (minilab3_header));
 	msg << body;
 	msg << (MIDI::byte) 0xf7;
+
+	if (DEBUG_ENABLED (DEBUG::MiniLab3)) {
+		std::ostringstream os;
+		os << "sending sysex:" << std::hex;
+		for (auto b : msg) {
+			os << " " << (int) b;
+		}
+		os << std::dec << "\n";
+		DEBUG_TRACE (DEBUG::MiniLab3, os.str ());
+	}
+
 	write (msg);
 }
 

@@ -71,6 +71,7 @@ PBD::DebugBits PBD::DEBUG::Layering = PBD::new_debug_bit ("layering");
 PBD::DebugBits PBD::DEBUG::MIDISurface = PBD::new_debug_bit ("midisurface");
 PBD::DebugBits PBD::DEBUG::MTC = PBD::new_debug_bit ("mtc");
 PBD::DebugBits PBD::DEBUG::MackieControl = PBD::new_debug_bit ("mackiecontrol");
+PBD::DebugBits PBD::DEBUG::MiniLab3 = PBD::new_debug_bit ("minilab3");
 PBD::DebugBits PBD::DEBUG::MidiClock = PBD::new_debug_bit ("midiclock");
 PBD::DebugBits PBD::DEBUG::MidiDiskIO = PBD::new_debug_bit ("mididiskio");
 PBD::DebugBits PBD::DEBUG::MidiIO = PBD::new_debug_bit ("midiio");
