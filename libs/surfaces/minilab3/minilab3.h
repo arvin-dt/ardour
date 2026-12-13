@@ -82,12 +82,13 @@ class MiniLab3 : public MIDISurface
 	int set_state (const XMLNode&, int version);
 
   private:
-	/* Arturia USB vendor ID. The MiniLab 3 product ID is not yet
-	 * confirmed -- fill in once known (e.g. via `ioreg -p IOUSB -l`
-	 * or `system_profiler SPUSBDataType` with the device plugged in).
+	/* Arturia USB vendor ID, and the MiniLab 3's product ID -- both
+	 * confirmed via `ioreg -p IOUSB -l` against real hardware
+	 * (idVendor=7285, idProduct=8715).
 	 */
 	enum {
-		ARTURIA_VID = 0x1c75,
+		ARTURIA_VID           = 0x1c75,
+		ARTURIA_MINILAB3_PID  = 0x220b,
 	};
 
 	/* Button / pad identifiers for the RGB-color SysEx command. */
@@ -119,6 +120,7 @@ class MiniLab3 : public MIDISurface
 
 	void transport_state_changed ();
 	void record_state_changed ();
+	void show_control_value (std::string const& strip_name, bool is_pan, double value);
 
 	void sysex_write (MidiByteArray const& body);
 
@@ -151,11 +153,12 @@ class MiniLab3 : public MIDISurface
 		CCTapTempo   = 109,
 	};
 
-	/* Pad Note On/Off numbers, channel 10. Bank A and B both map onto
-	 * the same 8 logical slots here.
+	/* Pad Note On/Off numbers, channel 10. Confirmed on real hardware:
+	 * the physical Pad Bank A/B switch does not change the note numbers
+	 * or channel sent in DAW mode -- both banks send the same 8 notes
+	 * below, so there is only one base to track.
 	 */
-	static const int PAD_NOTE_BASE_A = 0x34;
-	static const int PAD_NOTE_BASE_B = 0x44;
+	static const int PAD_NOTE_BASE = 36;
 
 	void connect_to_port_parser (MIDI::Port&);
 	void handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes*);

@@ -16,6 +16,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <cmath>
+#include <iomanip>
 #include <regex>
 #include <sstream>
 
@@ -27,6 +29,7 @@
 
 #include "ardour/audioengine.h"
 #include "ardour/automation_control.h"
+#include "ardour/dB.h"
 #include "ardour/debug.h"
 #include "ardour/gain_control.h"
 #include "ardour/mute_control.h"
@@ -62,11 +65,7 @@ MiniLab3::available ()
 bool
 MiniLab3::match_usb (uint16_t vendor, uint16_t device)
 {
-	/* Product ID not yet confirmed -- only vendor is checked for now,
-	 * so this is not wired into the ControlProtocolDescriptor yet. See
-	 * minilab3.h for how to find the real PID.
-	 */
-	return vendor == ARTURIA_VID;
+	return vendor == ARTURIA_VID && device == ARTURIA_MINILAB3_PID;
 }
 
 bool
@@ -149,11 +148,8 @@ MiniLab3::connect_to_port_parser (MIDI::Port& port)
 int
 MiniLab3::note_to_pad_index (int note_number) const
 {
-	if (note_number >= PAD_NOTE_BASE_A && note_number < PAD_NOTE_BASE_A + 8) {
-		return note_number - PAD_NOTE_BASE_A;
-	}
-	if (note_number >= PAD_NOTE_BASE_B && note_number < PAD_NOTE_BASE_B + 8) {
-		return note_number - PAD_NOTE_BASE_B;
+	if (note_number >= PAD_NOTE_BASE && note_number < PAD_NOTE_BASE + 8) {
+		return note_number - PAD_NOTE_BASE;
 	}
 	return -1;
 }
@@ -251,8 +247,38 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		strips[strip_index]->gain_control ();
 
 	if (ac) {
-		ac->set_value (ac->interface_to_internal (val / 127.0), Controllable::NoGroup);
+		double iv = val / 127.0;
+
+		if (is_pan) {
+			/* on real hardware these knobs report a decreasing CC value
+			 * as they are turned clockwise; invert so clockwise always
+			 * means "more to the right", matching user expectation.
+			 */
+			iv = 1.0 - iv;
+		}
+
+		ac->set_value (ac->interface_to_internal (iv), Controllable::NoGroup);
+		show_control_value (strips[strip_index]->name (), is_pan, ac->get_value ());
 	}
+}
+
+void
+MiniLab3::show_control_value (std::string const& strip_name, bool is_pan, double value)
+{
+	std::ostringstream os;
+
+	if (is_pan) {
+		int pct = lrint ((value - 0.5) * 200.0);
+		if (pct == 0) {
+			os << _("Pan C");
+		} else {
+			os << "Pan " << std::abs (pct) << (pct < 0 ? "L" : "R");
+		}
+	} else {
+		os << "Vol " << std::fixed << std::setprecision (1) << accurate_coefficient_to_dB (value) << " dB";
+	}
+
+	display_text (strip_name, os.str ());
 }
 
 void

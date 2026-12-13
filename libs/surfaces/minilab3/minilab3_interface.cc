@@ -76,7 +76,7 @@ static ControlProtocolDescriptor minilab3_descriptor = {
 	/* module     */ 0,
 	/* available  */ 0,
 	/* probe_port */ probe_minilab3_midi_protocol,
-	/* match usb  */ 0, /* PID not yet confirmed; see minilab3.h */
+	/* match usb  */ MiniLab3::match_usb,
 	/* initialize */ new_minilab3,
 	/* destroy    */ delete_minilab3,
 	/* enumerate  */ enumerate_minilab3,
