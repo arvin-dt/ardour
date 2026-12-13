@@ -127,12 +127,18 @@ define write_jack_launcher
 endef
 
 # Build as the normal user first, so sudo never compiles or owns build files.
+# waf rewrites its state under build/ while installing; under sudo that
+# leaves root-owned files, so hand them back afterwards.
+RECLAIM = $(if $(SUDO),$(SUDO) chown -R $$(id -u):$$(id -g) build $$(ls -d .lock-waf* 2>/dev/null))
+
 install: build
 	$(SUDO) $(WAF) install
+	$(RECLAIM)
 	$(call write_jack_launcher,,$(SUDO))
 
 uninstall: $(CONFIG_STAMP)
 	$(SUDO) $(WAF) uninstall
+	$(RECLAIM)
 	$(SUDO) rm -f $(CFG_PREFIX)/bin/$(JACK_LAUNCHER)
 
 # Installs into a staging folder and packs it. The package depends on this
