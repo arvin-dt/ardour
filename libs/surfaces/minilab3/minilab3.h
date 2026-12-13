@@ -35,6 +35,7 @@ namespace MIDI {
 
 namespace ARDOUR {
 	class Session;
+	class Stripable;
 }
 
 namespace ArdourSurface {
@@ -47,11 +48,18 @@ namespace ArdourSurface {
  *
  * All SysEx messages share the Arturia header below. The commands used
  * here (init, pad/button RGB, and the two text-display variants) are
- * the ones documented in that gist. There is NO documented explicit
- * "enter/exit DAW mode" SysEx message -- the device appears to just
- * start accepting/sending the DAW-mode CC/Note layout once its DAW
- * mode button is pressed on the hardware itself. This needs to be
- * confirmed against real hardware before relying on it.
+ * the ones documented in that gist.
+ *
+ * DAW mode is entered on the hardware itself via Shift+Pad3 until the
+ * display reads "DAW" (confirmed against the MiniLab 3 manual and
+ * verified on real hardware).
+ *
+ * The CC/note numbers used for faders, knobs, the main encoder, Shift,
+ * and the pads below come from Arturia's own FL Studio DAW-integration
+ * script (MiniLab3Process.py / MiniLab3Plugin.py), cross-checked
+ * against the Live DAW Integration Guide, and confirmed live. All are
+ * delivered on MIDI channel 1 (status 0xB0) except the pads, which are
+ * Note On/Off on channel 10 (the General MIDI drum channel).
  */
 class MiniLab3 : public MIDISurface
 {
@@ -115,6 +123,49 @@ class MiniLab3 : public MIDISurface
 
 	void send_device_inquiry ();
 	void handle_midi_sysex (MIDI::Parser&, MIDI::byte*, size_t);
+
+	/* Control Change numbers, channel 1 (status 0xB0). From Arturia's FL
+	 * Studio DAW-integration script.
+	 */
+	enum ControllerID {
+		CCShift      = 27,
+		CCEncoder    = 28,
+		CCEncoderSW  = 29,
+		CCFader1     = 14,
+		CCFader2     = 15,
+		CCFader3     = 30,
+		CCFader4     = 31,
+		CCKnob1      = 86,
+		CCKnob2      = 87,
+		CCKnob3      = 89,
+		CCKnob4      = 90,
+		CCKnob5      = 110,
+		CCKnob6      = 111,
+		CCKnob7      = 116,
+		CCKnob8      = 117,
+		CCLoop       = 105,
+		CCStop       = 106,
+		CCPlay       = 107,
+		CCRecord     = 108,
+		CCTapTempo   = 109,
+	};
+
+	/* Pad Note On/Off numbers, channel 10. Bank A and B both map onto
+	 * the same 8 logical slots here.
+	 */
+	static const int PAD_NOTE_BASE_A = 0x34;
+	static const int PAD_NOTE_BASE_B = 0x44;
+
+	void connect_to_port_parser (MIDI::Port&);
+	void handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes*);
+	void handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes*);
+
+	bool shift_held;
+	uint32_t bank_start;
+	std::shared_ptr<ARDOUR::Stripable> strips[8];
+
+	void switch_bank (uint32_t base);
+	int note_to_pad_index (int note_number) const;
 };
 
 } /* namespace */

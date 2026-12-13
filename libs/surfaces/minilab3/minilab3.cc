@@ -23,11 +23,20 @@
 #include "pbd/debug.h"
 #include "pbd/error.h"
 
+#include "pbd/controllable.h"
+
 #include "ardour/audioengine.h"
+#include "ardour/automation_control.h"
 #include "ardour/debug.h"
+#include "ardour/gain_control.h"
+#include "ardour/mute_control.h"
 #include "ardour/session.h"
+#include "ardour/stripable.h"
 
 #include "gtkmm2ext/gui_thread.h"
+
+#include "midi++/parser.h"
+#include "midi++/port.h"
 
 #include "minilab3.h"
 
@@ -100,6 +109,8 @@ MiniLab3::probe (std::string& i, std::string& o)
 
 MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	: MIDISurface (s, X_("Arturia MiniLab 3"), X_("MiniLab 3"), false)
+	, shift_held (false)
+	, bank_start (0)
 {
 	port_setup ();
 
@@ -114,6 +125,155 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 
 	session->RecordStateChanged.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::record_state_changed, this), this);
 	session->TransportStateChange.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::transport_state_changed, this), this);
+
+	switch_bank (0);
+}
+
+void
+MiniLab3::connect_to_port_parser (MIDI::Port& port)
+{
+	MIDISurface::connect_to_port_parser (port);
+
+	MIDI::Parser* p = port.parser ();
+
+	p->channel_controller[0].connect_same_thread (*this, std::bind (&MiniLab3::handle_cc1, this, _1, _2));
+	p->channel_note_on[9].connect_same_thread (*this, std::bind (&MiniLab3::handle_pad_note_on, this, _1, _2));
+}
+
+int
+MiniLab3::note_to_pad_index (int note_number) const
+{
+	if (note_number >= PAD_NOTE_BASE_A && note_number < PAD_NOTE_BASE_A + 8) {
+		return note_number - PAD_NOTE_BASE_A;
+	}
+	if (note_number >= PAD_NOTE_BASE_B && note_number < PAD_NOTE_BASE_B + 8) {
+		return note_number - PAD_NOTE_BASE_B;
+	}
+	return -1;
+}
+
+void
+MiniLab3::switch_bank (uint32_t base)
+{
+	bank_start = base;
+
+	for (int n = 0; n < 8; ++n) {
+		strips[n] = session->get_remote_nth_stripable (base + n, PresentationInfo::Flag (PresentationInfo::Route));
+	}
+}
+
+void
+MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
+{
+	int const cc = ev->controller_number;
+	int const val = ev->value;
+
+	DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("ch1 CC %1 = %2 (strips[0]=%3)\n", cc, val, (void*) strips[0].get ()));
+
+	switch (cc) {
+	case CCShift:
+		shift_held = (val != 0);
+		return;
+
+	case CCEncoder:
+		/* relative encoder: ~65-72 = clockwise steps, ~55-62 = counter-clockwise */
+		if (val >= 65) {
+			switch_bank (bank_start + 1);
+		} else if (val <= 62) {
+			if (bank_start > 0) {
+				switch_bank (bank_start - 1);
+			}
+		}
+		return;
+
+	case CCEncoderSW:
+		if (val != 0 && strips[0]) {
+			std::shared_ptr<AutomationControl> ac = strips[0]->rec_enable_control ();
+			if (ac) {
+				ac->set_value (!ac->get_value (), Controllable::NoGroup);
+			}
+		}
+		return;
+
+	case CCStop:
+		if (val != 0) {
+			session->request_stop ();
+		}
+		return;
+
+	case CCPlay:
+		if (val != 0) {
+			session->request_transport_speed (1.0);
+		}
+		return;
+
+	case CCRecord:
+		if (val != 0) {
+			session->maybe_enable_record ();
+		}
+		return;
+
+	default:
+		break;
+	}
+
+	int strip_index = -1;
+	bool is_pan = false;
+
+	switch (cc) {
+	case CCFader1: strip_index = 0; break;
+	case CCFader2: strip_index = 1; break;
+	case CCFader3: strip_index = 2; break;
+	case CCFader4: strip_index = 3; break;
+	case CCKnob1:  strip_index = 0; is_pan = true; break;
+	case CCKnob2:  strip_index = 1; is_pan = true; break;
+	case CCKnob3:  strip_index = 2; is_pan = true; break;
+	case CCKnob4:  strip_index = 3; is_pan = true; break;
+	case CCKnob5:  strip_index = 4; is_pan = true; break;
+	case CCKnob6:  strip_index = 5; is_pan = true; break;
+	case CCKnob7:  strip_index = 6; is_pan = true; break;
+	case CCKnob8:  strip_index = 7; is_pan = true; break;
+	default: return;
+	}
+
+	if (strip_index < 0 || !strips[strip_index]) {
+		return;
+	}
+
+	std::shared_ptr<AutomationControl> ac = is_pan ?
+		strips[strip_index]->pan_azimuth_control () :
+		strips[strip_index]->gain_control ();
+
+	if (ac) {
+		ac->set_value (ac->interface_to_internal (val / 127.0), Controllable::NoGroup);
+	}
+}
+
+void
+MiniLab3::handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes* ev)
+{
+	if (ev->velocity == 0) {
+		return;
+	}
+
+	int const pad = note_to_pad_index (ev->note_number);
+	if (pad < 0 || !strips[pad]) {
+		return;
+	}
+
+	std::shared_ptr<AutomationControl> ac = strips[pad]->mute_control ();
+	if (!ac) {
+		return;
+	}
+
+	bool const now_muted = (ac->get_value () == 0.0);
+	ac->set_value (now_muted ? 1.0 : 0.0, Controllable::NoGroup);
+
+	if (now_muted) {
+		set_pad_color (PadID (Pad1 + pad), 0x7f, 0x00, 0x00);
+	} else {
+		set_pad_color (PadID (Pad1 + pad), 0x00, 0x7f, 0x00);
+	}
 }
 
 MiniLab3::~MiniLab3 ()
