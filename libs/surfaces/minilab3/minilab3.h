@@ -157,6 +157,12 @@ class MiniLab3 : public MIDISurface
 		CCKnob6      = 111,
 		CCKnob7      = 116,
 		CCKnob8      = 117,
+
+		/* Since firmware 1.1, these are sent by the pads when the
+		 * MiniLab 3's dedicated "Transport" Pad Bank is active (hold
+		 * Shift+Pad2 for a couple of seconds to toggle it on/off), not
+		 * the main Pad Bank A/B used for mute in handle_pad_note_on().
+		 */
 		CCLoop       = 105,
 		CCStop       = 106,
 		CCPlay       = 107,

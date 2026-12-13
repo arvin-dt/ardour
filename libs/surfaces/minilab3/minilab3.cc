@@ -215,6 +215,16 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		}
 		return;
 
+	case CCLoop:
+		if (val != 0) {
+			session->request_play_loop (!session->get_play_loop ());
+		}
+		return;
+
+	case CCTapTempo:
+		/* Ardour has no tap-tempo primitive to hook this up to. */
+		return;
+
 	default:
 		break;
 	}
