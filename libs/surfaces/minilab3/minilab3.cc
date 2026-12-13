@@ -144,10 +144,38 @@ MiniLab3::set_active (bool yn)
 int
 MiniLab3::begin_using_device ()
 {
+	send_device_inquiry ();
 	send_init_sequence ();
 	transport_state_changed ();
 	record_state_changed ();
 	return 0;
+}
+
+void
+MiniLab3::send_device_inquiry ()
+{
+	/* Standard MIDI universal device inquiry. The reply's Family ID /
+	 * Family Member ID fields would let us positively identify a
+	 * MiniLab 3 (as opposed to just matching on MIDI port name), but
+	 * those ID values aren't confirmed yet without hardware in hand.
+	 * For now this just logs whatever comes back, to capture the real
+	 * values the first time this runs against an actual device.
+	 */
+	write (MidiByteArray (6, 0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7));
+}
+
+void
+MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
+{
+	/* Standard MIDI identity reply:
+	 * F0 7E <device-id> 06 02 <manufacturer-id x3> <family-lo> <family-hi> <member-lo> <member-hi> <version x4> F7
+	 * Arturia's manufacturer ID is 00 20 6B.
+	 */
+	if (count >= 12 && buf[0] == 0xf0 && buf[1] == 0x7e && buf[3] == 0x06 && buf[4] == 0x02 &&
+	    buf[5] == 0x00 && buf[6] == 0x20 && buf[7] == 0x6b) {
+		std::cerr << "MiniLab3: device inquiry reply, family=" << std::hex << (int) buf[8] << " " << (int) buf[9]
+		           << " member=" << (int) buf[10] << " " << (int) buf[11] << std::dec << std::endl;
+	}
 }
 
 int

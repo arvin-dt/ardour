@@ -112,6 +112,9 @@ class MiniLab3 : public MIDISurface
 	void record_state_changed ();
 
 	void sysex_write (MidiByteArray const& body);
+
+	void send_device_inquiry ();
+	void handle_midi_sysex (MIDI::Parser&, MIDI::byte*, size_t);
 };
 
 } /* namespace */
