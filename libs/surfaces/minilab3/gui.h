@@ -40,10 +40,12 @@ class MiniLab3GUI : public Gtk::VBox
 	Gtk::ComboBoxText   _encoder_combo;
 	Gtk::Label          _encoder_help;
 	Gtk::CheckButton    _tap_tempo_banks;
+	Gtk::CheckButton    _soft_takeover;
 
 	void encoder_mode_changed ();
 	void update_help ();
 	void tap_tempo_banks_toggled ();
+	void soft_takeover_toggled ();
 };
 
 } /* namespace */

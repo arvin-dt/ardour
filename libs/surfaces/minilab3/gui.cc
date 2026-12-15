@@ -64,8 +64,9 @@ static const char* encoder_mode_names[] = {
 
 MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	: _ml3 (ml3)
-	, _table (3, 2)
+	, _table (4, 2)
 	, _tap_tempo_banks (_("Tap Tempo pad steps the bank by 8 tracks (Transport Pad Bank)"))
+	, _soft_takeover (_("Soft takeover: faders and knobs only take effect once they reach the current value"))
 {
 	set_border_width (12);
 
@@ -92,6 +93,10 @@ MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	_tap_tempo_banks.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::tap_tempo_banks_toggled));
 	_table.attach (_tap_tempo_banks, 1, 2, 2, 3, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
 
+	_soft_takeover.set_active (_ml3.soft_takeover ());
+	_soft_takeover.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::soft_takeover_toggled));
+	_table.attach (_soft_takeover, 1, 2, 3, 4, Gtk::FILL, Gtk::AttachOptions (0));
+
 	pack_start (_table, false, false);
 
 	update_help ();
@@ -112,6 +117,12 @@ void
 MiniLab3GUI::tap_tempo_banks_toggled ()
 {
 	_ml3.set_tap_tempo_banks (_tap_tempo_banks.get_active ());
+}
+
+void
+MiniLab3GUI::soft_takeover_toggled ()
+{
+	_ml3.set_soft_takeover (_soft_takeover.get_active ());
 }
 
 void

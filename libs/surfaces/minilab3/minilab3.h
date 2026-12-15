@@ -22,6 +22,8 @@
 #include <cstdint>
 #include <string>
 
+#include "pbd/property_basics.h"
+
 #include "control_protocol/control_protocol.h"
 #include "control_protocol/types.h"
 
@@ -78,7 +80,7 @@ class MiniLab3 : public MIDISurface
 
 	int set_active (bool yn);
 
-	void stripable_selection_changed () {}
+	void stripable_selection_changed ();
 
 	/* What the main encoder does when turned / pressed without Shift.
 	 * Shift+turn (track select) and Shift+press (arm selected track)
@@ -98,6 +100,12 @@ class MiniLab3 : public MIDISurface
 	 */
 	bool tap_tempo_banks () const { return _tap_tempo_banks; }
 	void set_tap_tempo_banks (bool yn) { _tap_tempo_banks = yn; }
+
+	/* Soft takeover: ignore a fader/knob until it reaches the current
+	 * value of the parameter it controls, so it never makes it jump.
+	 */
+	bool soft_takeover () const { return _soft_takeover; }
+	void set_soft_takeover (bool yn);
 
 	bool has_editor () const { return true; }
 	void* get_gui () const;
@@ -156,7 +164,7 @@ class MiniLab3 : public MIDISurface
 
 	void transport_state_changed ();
 	void record_state_changed ();
-	void show_control_value (std::string const& strip_name, bool is_pan, double value);
+	void show_control_value (std::string const& strip_name, bool is_pan, double value, int pickup_dir = 0);
 
 	void sysex_write (MidiByteArray const& body);
 
@@ -216,12 +224,31 @@ class MiniLab3 : public MIDISurface
 	bool shift_held;
 	EncoderMode _encoder_mode;
 	bool _tap_tempo_banks;
+	bool _soft_takeover;
 	mutable MiniLab3GUI* _gui;
 	void build_gui ();
 	uint32_t bank_start;
 	std::shared_ptr<ARDOUR::Stripable> strips[8];
+	PBD::ScopedConnectionList strip_connections;
+
+	/* Soft-takeover state for the 4 faders (0-3) and 8 knobs (4-11). */
+	enum { NUM_ABS_CONTROLS = 12 };
+	struct Pickup {
+		bool   engaged;   /* control is tracking the parameter */
+		double last_hw;   /* last position the hardware reported, 0..1, < 0 if unknown */
+		double last_set;  /* interface value we last wrote, 0..1 */
+	};
+	Pickup pickup[NUM_ABS_CONTROLS];
+	void reset_pickup ();
+	bool pickup_allows (int idx, double hw, double current);
 
 	void switch_bank (uint32_t base);
+	void refill_bank ();
+	void presentation_info_changed (PBD::PropertyChange const&);
+	void show_bank ();
+	void update_pad (int n);
+	void update_all_pads ();
+	void show_toggle (std::shared_ptr<ARDOUR::Stripable>, std::string const& on, std::string const& off, bool state);
 	void encoder_turned (int delta);
 	void encoder_pressed ();
 	void next_bank_page ();

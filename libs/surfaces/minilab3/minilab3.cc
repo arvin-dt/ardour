@@ -33,6 +33,7 @@
 #include "ardour/debug.h"
 #include "ardour/gain_control.h"
 #include "ardour/mute_control.h"
+#include "ardour/presentation_info.h"
 #include "ardour/selection.h"
 #include "ardour/session.h"
 #include "ardour/stripable.h"
@@ -113,6 +114,7 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	, shift_held (false)
 	, _encoder_mode (EncoderBank)
 	, _tap_tempo_banks (false)
+	, _soft_takeover (true)
 	, _gui (nullptr)
 	, bank_start (0)
 {
@@ -127,6 +129,7 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 		DEBUG_TRACE (DEBUG::MiniLab3, "auto-probe found no matching port\n");
 	}
 
+	reset_pickup ();
 	switch_bank (0);
 }
 
@@ -137,6 +140,10 @@ MiniLab3::connect_session_signals ()
 
 	session->RecordStateChanged.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::record_state_changed, this), this);
 	session->TransportStateChange.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::transport_state_changed, this), this);
+
+	/* tracks added, removed or reordered: re-fetch the current bank */
+	session->RouteAdded.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::refill_bank, this), this);
+	PresentationInfo::Change.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::presentation_info_changed, this, _1), this);
 }
 
 void
@@ -173,9 +180,165 @@ MiniLab3::switch_bank (uint32_t base)
 
 	bank_start = base;
 
+	strip_connections.drop_connections ();
+
 	for (int n = 0; n < 8; ++n) {
 		strips[n] = session->get_remote_nth_stripable (base + n, PresentationInfo::Flag (PresentationInfo::Route));
+
+		if (!strips[n]) {
+			continue;
+		}
+
+		/* track removed: refill the bank from the same position */
+		strips[n]->DropReferences.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::refill_bank, this), this);
+
+		/* keep the pad light in step with mute, whoever changes it */
+		std::shared_ptr<AutomationControl> mc = strips[n]->mute_control ();
+		if (mc) {
+			mc->Changed.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::update_pad, this, n), this);
+		}
 	}
+
+	/* the controls now point at different parameters */
+	reset_pickup ();
+	update_all_pads ();
+}
+
+void
+MiniLab3::presentation_info_changed (PBD::PropertyChange const& what)
+{
+	/* this also fires for selection changes, which must not refill the
+	 * bank (that would reset soft takeover on every Shift+turn).
+	 */
+	if (what.contains (Properties::order) || what.contains (Properties::hidden)) {
+		refill_bank ();
+	}
+}
+
+void
+MiniLab3::refill_bank ()
+{
+	for (int n = 0; n < 8; ++n) {
+		strips[n].reset ();
+	}
+
+	uint32_t base = bank_start;
+
+	/* the bank may now start past the last track: step back to one that exists */
+	while (base > 0 && !session->get_remote_nth_stripable (base, PresentationInfo::Flag (PresentationInfo::Route))) {
+		--base;
+	}
+
+	strip_connections.drop_connections ();
+	switch_bank (base);
+
+	/* no tracks at all: switch_bank() refused, so blank the pads here */
+	update_all_pads ();
+}
+
+void
+MiniLab3::show_bank ()
+{
+	int count = 0;
+	while (count < 8 && strips[count]) {
+		++count;
+	}
+
+	if (count == 0) {
+		display_text (_("Bank"), _("No tracks"));
+		return;
+	}
+
+	display_text (string_compose (_("Tracks %1-%2"), bank_start + 1, bank_start + count), strips[0]->name ());
+}
+
+void
+MiniLab3::update_pad (int n)
+{
+	PadID const id = PadID (Pad1 + n);
+
+	if (!strips[n] || !strips[n]->mute_control ()) {
+		set_pad_color (id, 0x00, 0x00, 0x00);
+		return;
+	}
+
+	if (strips[n]->mute_control ()->get_value () != 0.0) {
+		set_pad_color (id, 0x7f, 0x00, 0x00);
+	} else {
+		set_pad_color (id, 0x00, 0x7f, 0x00);
+	}
+}
+
+void
+MiniLab3::update_all_pads ()
+{
+	for (int n = 0; n < 8; ++n) {
+		update_pad (n);
+	}
+}
+
+void
+MiniLab3::show_toggle (std::shared_ptr<Stripable> s, std::string const& on, std::string const& off, bool state)
+{
+	if (s) {
+		display_text (s->name (), state ? on : off);
+	}
+}
+
+void
+MiniLab3::stripable_selection_changed ()
+{
+	std::shared_ptr<Stripable> s = first_selected_stripable ();
+	if (s) {
+		display_text (_("Selected"), s->name ());
+	}
+}
+
+void
+MiniLab3::reset_pickup ()
+{
+	for (int n = 0; n < NUM_ABS_CONTROLS; ++n) {
+		pickup[n].engaged = false;
+		pickup[n].last_hw = -1.0;
+		pickup[n].last_set = -1.0;
+	}
+}
+
+void
+MiniLab3::set_soft_takeover (bool yn)
+{
+	_soft_takeover = yn;
+	reset_pickup ();
+}
+
+bool
+MiniLab3::pickup_allows (int idx, double hw, double current)
+{
+	Pickup& p (pickup[idx]);
+
+	double const prev_hw = p.last_hw;
+	p.last_hw = hw;
+
+	if (!_soft_takeover) {
+		return true;
+	}
+
+	/* the parameter was moved by something else (mouse, automation,
+	 * another surface) since we last wrote it: let go of it.
+	 */
+	if (p.engaged && std::fabs (current - p.last_set) > 0.01) {
+		p.engaged = false;
+	}
+
+	if (!p.engaged) {
+		bool const close = std::fabs (hw - current) <= (1.5 / 127.0);
+		bool const crossed = prev_hw >= 0.0 && ((prev_hw - current) * (hw - current) <= 0.0);
+		if (close || crossed) {
+			p.engaged = true;
+		}
+	}
+
+	return p.engaged;
 }
 
 void
@@ -198,6 +361,7 @@ MiniLab3::encoder_turned (int delta)
 		} else if (bank_start > 0) {
 			switch_bank (bank_start - 1);
 		}
+		show_bank ();
 		break;
 	case EncoderPlayhead:
 		jump_by_bars (delta);
@@ -220,13 +384,16 @@ MiniLab3::encoder_pressed ()
 		if (strips[0]) {
 			std::shared_ptr<AutomationControl> ac = strips[0]->rec_enable_control ();
 			if (ac) {
-				ac->set_value (!ac->get_value (), Controllable::NoGroup);
+				bool const armed = !ac->get_value ();
+				ac->set_value (armed, Controllable::NoGroup);
+				show_toggle (strips[0], _("Armed"), _("Disarmed"), armed);
 			}
 		}
 		break;
 	case EncoderPlayhead:
 	case EncoderMarkers:
 		goto_start ();
+		display_text (X_("Ardour"), _("Go to start"));
 		break;
 	}
 }
@@ -242,12 +409,7 @@ MiniLab3::next_bank_page ()
 		switch_bank (0);
 	}
 
-	uint32_t last = bank_start;
-	while (last < bank_start + 7 && session->get_remote_nth_stripable (last + 1, PresentationInfo::Flag (PresentationInfo::Route))) {
-		++last;
-	}
-
-	display_text (_("Bank"), string_compose (_("Tracks %1-%2"), bank_start + 1, last + 1));
+	show_bank ();
 }
 
 void
@@ -300,7 +462,9 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 			if (s) {
 				std::shared_ptr<AutomationControl> ac = s->rec_enable_control ();
 				if (ac) {
-					ac->set_value (!ac->get_value (), Controllable::NoGroup);
+					bool const armed = !ac->get_value ();
+					ac->set_value (armed, Controllable::NoGroup);
+					show_toggle (s, _("Armed"), _("Disarmed"), armed);
 				}
 			}
 		}
@@ -381,15 +545,34 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 			iv = 1.0 - iv;
 		}
 
+		int const pidx = is_pan ? 4 + strip_index : strip_index;
+		double const current = ac->internal_to_interface (ac->get_value ());
+
+		if (!pickup_allows (pidx, iv, current)) {
+			/* not caught up yet: show where the parameter is, and
+			 * which way to move the control to reach it. iv is already
+			 * in "up = fader up / knob clockwise" terms (pan was
+			 * inverted above), so no per-type flip is needed.
+			 */
+			show_control_value (strips[strip_index]->name (), is_pan, ac->get_value (), current > iv ? 1 : -1);
+			return;
+		}
+
 		ac->set_value (ac->interface_to_internal (iv), Controllable::NoGroup);
+		pickup[pidx].last_set = ac->internal_to_interface (ac->get_value ());
 		show_control_value (strips[strip_index]->name (), is_pan, ac->get_value ());
 	}
 }
 
 void
-MiniLab3::show_control_value (std::string const& strip_name, bool is_pan, double value)
+MiniLab3::show_control_value (std::string const& strip_name, bool is_pan, double value, int pickup_dir)
 {
 	std::ostringstream os;
+
+	if (pickup_dir != 0) {
+		/* soft takeover hasn't caught the parameter yet */
+		os << (pickup_dir > 0 ? ">> " : "<< ");
+	}
 
 	if (is_pan) {
 		int pct = lrint ((value - 0.5) * 200.0);
@@ -425,11 +608,10 @@ MiniLab3::handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 	bool const now_muted = (ac->get_value () == 0.0);
 	ac->set_value (now_muted ? 1.0 : 0.0, Controllable::NoGroup);
 
-	if (now_muted) {
-		set_pad_color (PadID (Pad1 + pad), 0x7f, 0x00, 0x00);
-	} else {
-		set_pad_color (PadID (Pad1 + pad), 0x00, 0x7f, 0x00);
-	}
+	/* the pad light is repainted by update_pad() once the change has
+	 * actually happened (mute is applied in the process thread).
+	 */
+	show_toggle (strips[pad], _("Muted"), _("Unmuted"), now_muted);
 }
 
 MiniLab3::~MiniLab3 ()
@@ -481,7 +663,7 @@ MiniLab3::begin_using_device ()
 	send_device_inquiry ();
 	send_init_sequence ();
 	transport_state_changed ();
-	record_state_changed ();
+	update_all_pads ();
 	return 0;
 }
 
@@ -580,11 +762,21 @@ MiniLab3::display_text (std::string const& line1, std::string const& line2)
 void
 MiniLab3::transport_state_changed ()
 {
+	std::string status;
+
+	if (session->actively_recording ()) {
+		status = _("Recording");
+	} else if (session->transport_rolling ()) {
+		status = _("Playing");
+	} else {
+		status = _("Stopped");
+	}
+
+	display_text (X_("Ardour"), status);
+
 	if (session->transport_rolling ()) {
-		display_text (X_("Ardour"), X_("Playing"));
 		set_pad_color (Hold, 0x00, 0x7f, 0x00);
 	} else {
-		display_text (X_("Ardour"), X_("Stopped"));
 		set_pad_color (Hold, 0x7f, 0x00, 0x00);
 	}
 }
@@ -592,11 +784,10 @@ MiniLab3::transport_state_changed ()
 void
 MiniLab3::record_state_changed ()
 {
-	if (session->actively_recording ()) {
-		set_pad_color (Pad1, 0x7f, 0x00, 0x00);
-	} else {
-		set_pad_color (Pad1, 0x00, 0x00, 0x00);
-	}
+	/* Pad 1 is now dedicated to showing track 1's mute state, so the
+	 * record status goes on the display instead.
+	 */
+	transport_state_changed ();
 }
 
 XMLNode&
@@ -605,6 +796,7 @@ MiniLab3::get_state () const
 	XMLNode& node (MIDISurface::get_state ());
 	node.set_property (X_("encoder-mode"), (int) _encoder_mode);
 	node.set_property (X_("tap-tempo-banks"), _tap_tempo_banks);
+	node.set_property (X_("soft-takeover"), _soft_takeover);
 	return node;
 }
 
@@ -621,6 +813,7 @@ MiniLab3::set_state (const XMLNode& node, int version)
 	}
 
 	node.get_property (X_("tap-tempo-banks"), _tap_tempo_banks);
+	node.get_property (X_("soft-takeover"), _soft_takeover);
 
 	return 0;
 }
