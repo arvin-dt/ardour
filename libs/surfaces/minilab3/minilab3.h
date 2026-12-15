@@ -246,6 +246,9 @@ class MiniLab3 : public MIDISurface
 
 	void switch_bank (uint32_t base);
 	void refill_bank ();
+	uint32_t route_count () const;
+	uint32_t max_bank_start () const;
+	void follow_selection ();
 	void presentation_info_changed (PBD::PropertyChange const&);
 	void show_bank ();
 	void update_pad (int n);

@@ -16,6 +16,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <regex>
@@ -222,12 +223,8 @@ MiniLab3::refill_bank ()
 		strips[n].reset ();
 	}
 
-	uint32_t base = bank_start;
-
-	/* the bank may now start past the last track: step back to one that exists */
-	while (base > 0 && !session->get_remote_nth_stripable (base, PresentationInfo::Flag (PresentationInfo::Route))) {
-		--base;
-	}
+	/* tracks may have been removed: don't leave the bank past the end */
+	uint32_t const base = std::min (bank_start, max_bank_start ());
 
 	strip_connections.drop_connections ();
 	switch_bank (base);
@@ -285,13 +282,71 @@ MiniLab3::show_toggle (std::shared_ptr<Stripable> s, std::string const& on, std:
 	}
 }
 
+uint32_t
+MiniLab3::route_count () const
+{
+	uint32_t n = 0;
+	while (session->get_remote_nth_stripable (n, PresentationInfo::Flag (PresentationInfo::Route))) {
+		++n;
+	}
+	return n;
+}
+
+uint32_t
+MiniLab3::max_bank_start () const
+{
+	/* The faders only cover the first 4 tracks of the bank, so let the
+	 * bank go just far enough to put the last track on fader 4. With 4
+	 * tracks or fewer the bank never moves.
+	 */
+	uint32_t const n = route_count ();
+	return n > 4 ? n - 4 : 0;
+}
+
 void
 MiniLab3::stripable_selection_changed ()
 {
+	/* may be called from the GUI thread: do the work in the surface's
+	 * own thread, where everything else touching the bank runs.
+	 */
+	call_slot (invalidator (*this), std::bind (&MiniLab3::follow_selection, this));
+}
+
+void
+MiniLab3::follow_selection ()
+{
 	std::shared_ptr<Stripable> s = first_selected_stripable ();
-	if (s) {
-		display_text (_("Selected"), s->name ());
+	if (!s) {
+		return;
 	}
+
+	/* find the selected track's position among the bankable tracks */
+	uint32_t idx = 0;
+	std::shared_ptr<Stripable> t;
+	while ((t = session->get_remote_nth_stripable (idx, PresentationInfo::Flag (PresentationInfo::Route)))) {
+		if (t == s) {
+			break;
+		}
+		++idx;
+	}
+
+	if (t) {
+		/* move the bank only as far as needed to bring it in */
+		uint32_t start = bank_start;
+		if (idx < bank_start) {
+			start = idx;
+		} else if (idx >= bank_start + 8) {
+			start = idx - 7;
+		}
+		start = std::min (start, max_bank_start ());
+
+		if (start != bank_start) {
+			switch_bank (start);
+		}
+	}
+
+	/* the Master bus etc. can be selected too, but aren't in any bank */
+	display_text (_("Selected"), s->name ());
 }
 
 void
@@ -357,7 +412,9 @@ MiniLab3::encoder_turned (int delta)
 	switch (_encoder_mode) {
 	case EncoderBank:
 		if (delta > 0) {
-			switch_bank (bank_start + 1);
+			if (bank_start < max_bank_start ()) {
+				switch_bank (bank_start + 1);
+			}
 		} else if (bank_start > 0) {
 			switch_bank (bank_start - 1);
 		}
@@ -401,12 +458,13 @@ MiniLab3::encoder_pressed ()
 void
 MiniLab3::next_bank_page ()
 {
-	uint32_t const next = bank_start + 8;
+	uint32_t const max_start = max_bank_start ();
 
-	if (session->get_remote_nth_stripable (next, PresentationInfo::Flag (PresentationInfo::Route))) {
-		switch_bank (next);
-	} else {
+	if (bank_start >= max_start) {
+		/* already showing the last tracks: wrap around */
 		switch_bank (0);
+	} else {
+		switch_bank (std::min (bank_start + 8, max_start));
 	}
 
 	show_bank ();
@@ -429,6 +487,12 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 	switch (cc) {
 	case CCShift:
 		shift_held = (val != 0);
+		if (!shift_held) {
+			/* the keyboard shows its own Shift-layer pad lights while
+			 * Shift is held; put the mute colours back afterwards.
+			 */
+			update_all_pads ();
+		}
 		return;
 
 	case CCEncoder:
