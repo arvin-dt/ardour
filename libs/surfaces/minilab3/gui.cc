@@ -1,0 +1,132 @@
+/*
+ * Copyright (C) 2026 Ardour contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, write to the Free Software Foundation, Inc.,
+ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ */
+
+#include "pbd/compose.h"
+
+#include "minilab3.h"
+#include "gui.h"
+
+#include "pbd/i18n.h"
+
+using namespace ArdourSurface;
+
+void*
+MiniLab3::get_gui () const
+{
+	if (!_gui) {
+		const_cast<MiniLab3*> (this)->build_gui ();
+	}
+	static_cast<Gtk::VBox*> (_gui)->show_all ();
+	return _gui;
+}
+
+void
+MiniLab3::tear_down_gui ()
+{
+	if (_gui) {
+		Gtk::Widget* w = _gui->get_parent ();
+		if (w) {
+			w->hide ();
+			delete w;
+		}
+	}
+	delete _gui;
+	_gui = nullptr;
+}
+
+void
+MiniLab3::build_gui ()
+{
+	_gui = new MiniLab3GUI (*this);
+}
+
+/* order must match MiniLab3::EncoderMode */
+static const char* encoder_mode_names[] = {
+	N_("Bank tracks"),
+	N_("Move playhead by bar"),
+	N_("Jump between markers"),
+};
+
+MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
+	: _ml3 (ml3)
+	, _table (2, 2)
+{
+	set_border_width (12);
+
+	_table.set_row_spacings (4);
+	_table.set_col_spacings (6);
+
+	Gtk::Label* l = Gtk::manage (new Gtk::Label);
+	l->set_markup (string_compose ("<span weight=\"bold\">%1</span>", _("Main encoder:")));
+	l->set_alignment (1.0, 0.5);
+
+	for (auto n : encoder_mode_names) {
+		_encoder_combo.append_text (_(n));
+	}
+	_encoder_combo.set_active ((int) _ml3.encoder_mode ());
+	_encoder_combo.signal_changed ().connect (sigc::mem_fun (*this, &MiniLab3GUI::encoder_mode_changed));
+
+	_encoder_help.set_alignment (0.0, 0.5);
+
+	_table.attach (*l, 0, 1, 0, 1, Gtk::FILL, Gtk::AttachOptions (0));
+	_table.attach (_encoder_combo, 1, 2, 0, 1, Gtk::FILL, Gtk::AttachOptions (0));
+	_table.attach (_encoder_help, 1, 2, 1, 2, Gtk::FILL, Gtk::AttachOptions (0));
+
+	pack_start (_table, false, false);
+
+	update_help ();
+}
+
+void
+MiniLab3GUI::encoder_mode_changed ()
+{
+	int const row = _encoder_combo.get_active_row_number ();
+	if (row < 0) {
+		return;
+	}
+	_ml3.set_encoder_mode (MiniLab3::EncoderMode (row));
+	update_help ();
+}
+
+void
+MiniLab3GUI::update_help ()
+{
+	std::string turn;
+	std::string press;
+
+	switch (_ml3.encoder_mode ()) {
+	case MiniLab3::EncoderBank:
+		turn  = _("move the 8-track bank");
+		press = _("record-arm the first track of the bank");
+		break;
+	case MiniLab3::EncoderPlayhead:
+		turn  = _("move the playhead one bar");
+		press = _("go to session start");
+		break;
+	case MiniLab3::EncoderMarkers:
+		turn  = _("jump to previous/next marker");
+		press = _("go to session start");
+		break;
+	}
+
+	_encoder_help.set_markup (string_compose (
+		"<small>%1\n%2\n%3</small>",
+		string_compose (_("Turn: %1"), turn),
+		string_compose (_("Press: %1"), press),
+		_("Shift+Turn selects tracks, Shift+Press arms the selected track.")));
+}

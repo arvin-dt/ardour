@@ -111,6 +111,8 @@ MiniLab3::probe (std::string& i, std::string& o)
 MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	: MIDISurface (s, X_("Arturia MiniLab 3"), X_("MiniLab 3"), false)
 	, shift_held (false)
+	, _encoder_mode (EncoderBank)
+	, _gui (nullptr)
 	, bank_start (0)
 {
 	port_setup ();
@@ -186,6 +188,55 @@ MiniLab3::select_adjacent_track (int delta)
 }
 
 void
+MiniLab3::encoder_turned (int delta)
+{
+	switch (_encoder_mode) {
+	case EncoderBank:
+		if (delta > 0) {
+			switch_bank (bank_start + 1);
+		} else if (bank_start > 0) {
+			switch_bank (bank_start - 1);
+		}
+		break;
+	case EncoderPlayhead:
+		jump_by_bars (delta);
+		break;
+	case EncoderMarkers:
+		if (delta > 0) {
+			next_marker ();
+		} else {
+			prev_marker ();
+		}
+		break;
+	}
+}
+
+void
+MiniLab3::encoder_pressed ()
+{
+	switch (_encoder_mode) {
+	case EncoderBank:
+		if (strips[0]) {
+			std::shared_ptr<AutomationControl> ac = strips[0]->rec_enable_control ();
+			if (ac) {
+				ac->set_value (!ac->get_value (), Controllable::NoGroup);
+			}
+		}
+		break;
+	case EncoderPlayhead:
+	case EncoderMarkers:
+		goto_start ();
+		break;
+	}
+}
+
+void
+MiniLab3::set_encoder_mode (EncoderMode m)
+{
+	_encoder_mode = m;
+}
+
+void
 MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 {
 	int const cc = ev->controller_number;
@@ -201,11 +252,9 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 	case CCEncoder:
 		/* relative encoder: ~65-72 = clockwise steps, ~55-62 = counter-clockwise */
 		if (val >= 65) {
-			switch_bank (bank_start + 1);
+			encoder_turned (1);
 		} else if (val <= 62) {
-			if (bank_start > 0) {
-				switch_bank (bank_start - 1);
-			}
+			encoder_turned (-1);
 		}
 		return;
 
@@ -220,11 +269,8 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 			select_adjacent_track (1);
 		} else if (val <= 62) {
 			select_adjacent_track (-1);
-		} else if (val != 0 && strips[0]) {
-			std::shared_ptr<AutomationControl> ac = strips[0]->rec_enable_control ();
-			if (ac) {
-				ac->set_value (!ac->get_value (), Controllable::NoGroup);
-			}
+		} else if (val != 0) {
+			encoder_pressed ();
 		}
 		return;
 
@@ -363,6 +409,7 @@ MiniLab3::handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 
 MiniLab3::~MiniLab3 ()
 {
+	tear_down_gui ();
 	session_connections.drop_connections ();
 	MIDISurface::drop ();
 }
@@ -530,11 +577,22 @@ MiniLab3::record_state_changed ()
 XMLNode&
 MiniLab3::get_state () const
 {
-	return MIDISurface::get_state ();
+	XMLNode& node (MIDISurface::get_state ());
+	node.set_property (X_("encoder-mode"), (int) _encoder_mode);
+	return node;
 }
 
 int
 MiniLab3::set_state (const XMLNode& node, int version)
 {
-	return MIDISurface::set_state (node, version);
+	if (MIDISurface::set_state (node, version)) {
+		return -1;
+	}
+
+	int m;
+	if (node.get_property (X_("encoder-mode"), m) && m >= EncoderBank && m <= EncoderMarkers) {
+		_encoder_mode = EncoderMode (m);
+	}
+
+	return 0;
 }

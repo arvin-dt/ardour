@@ -40,6 +40,8 @@ namespace ARDOUR {
 
 namespace ArdourSurface {
 
+class MiniLab3GUI;
+
 /* Arturia MiniLab 3 "DAW mode" control surface.
  *
  * Protocol reverse-engineered from the DAW integration scripts bundled
@@ -77,6 +79,23 @@ class MiniLab3 : public MIDISurface
 	int set_active (bool yn);
 
 	void stripable_selection_changed () {}
+
+	/* What the main encoder does when turned / pressed without Shift.
+	 * Shift+turn (track select) and Shift+press (arm selected track)
+	 * are the same in every mode.
+	 */
+	enum EncoderMode {
+		EncoderBank,     /* turn: move the 8-track bank; press: rec-arm first strip of the bank */
+		EncoderPlayhead, /* turn: move the playhead by one bar; press: go to session start */
+		EncoderMarkers,  /* turn: previous/next marker; press: go to session start */
+	};
+
+	EncoderMode encoder_mode () const { return _encoder_mode; }
+	void set_encoder_mode (EncoderMode);
+
+	bool has_editor () const { return true; }
+	void* get_gui () const;
+	void tear_down_gui ();
 
 	XMLNode& get_state () const;
 	int set_state (const XMLNode&, int version);
@@ -189,10 +208,15 @@ class MiniLab3 : public MIDISurface
 	void handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes*);
 
 	bool shift_held;
+	EncoderMode _encoder_mode;
+	mutable MiniLab3GUI* _gui;
+	void build_gui ();
 	uint32_t bank_start;
 	std::shared_ptr<ARDOUR::Stripable> strips[8];
 
 	void switch_bank (uint32_t base);
+	void encoder_turned (int delta);
+	void encoder_pressed ();
 	void select_adjacent_track (int delta);
 	int note_to_pad_index (int note_number) const;
 };
