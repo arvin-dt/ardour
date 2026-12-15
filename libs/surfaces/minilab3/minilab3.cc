@@ -119,6 +119,13 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	, _gui (nullptr)
 	, bank_start (0)
 {
+	/* Give the surface its own event loop thread, as other MIDISurface
+	 * drivers do. Without it, requests queued from other threads (mute
+	 * changes from the process thread, track add/remove, selection
+	 * changes from the GUI) are never delivered, and MIDI input is
+	 * handled in the GUI thread.
+	 */
+	BaseUI::run ();
 	port_setup ();
 
 	std::string pn_in, pn_out;
@@ -680,8 +687,10 @@ MiniLab3::handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 
 MiniLab3::~MiniLab3 ()
 {
-	tear_down_gui ();
+	strip_connections.drop_connections ();
 	session_connections.drop_connections ();
+	BaseUI::quit ();
+	tear_down_gui ();
 	MIDISurface::drop ();
 }
 
