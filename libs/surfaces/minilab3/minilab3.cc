@@ -86,9 +86,10 @@ MiniLab3::probe (std::string& i, std::string& o)
 	 * MCU/HUI, ALV/Analog Lab V) that all share a "MiniLab[ ]3" prefix.
 	 * The DAW-mode SysEx protocol implemented here rides on the plain
 	 * "...MIDI" port specifically, so match that one exactly rather
-	 * than the whole family.
+	 * than the whole family. On Linux/PipeWire-JACK the name is
+	 * "Minilab3: MIDI (capture)", hence the optional colon.
 	 */
-	std::regex rx (X_("MiniLab ?3 MIDI"), std::regex::extended | std::regex::icase);
+	std::regex rx (X_("[Mm]ini[Ll]ab ?3:? MIDI"), std::regex::extended | std::regex::icase);
 
 	auto is_minilab3 = [&rx](std::string const& s) {
 		std::string pn = AudioEngine::instance()->get_hardware_port_name_by_name (s);
@@ -369,13 +370,13 @@ MiniLab3::~MiniLab3 ()
 std::string
 MiniLab3::input_port_name () const
 {
-	return X_(":MiniLab ?3 MIDI");
+	return X_(":[Mm]ini[Ll]ab ?3:? MIDI");
 }
 
 std::string
 MiniLab3::output_port_name () const
 {
-	return X_(":MiniLab ?3 MIDI");
+	return X_(":[Mm]ini[Ll]ab ?3:? MIDI");
 }
 
 int
