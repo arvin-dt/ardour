@@ -641,7 +641,7 @@ BasicUI::jump_by_bars (int bars, LocateTransportDisposition ltd)
 	Temporal::BBT_Argument bbt (tmap->bbt_at (timepos_t (session->transport_sample())));
 
 	bbt.bars += bars;
-	if (bbt.bars < 0) {
+	if (bbt.bars < 1) {
 		bbt.bars = 1;
 	}
 	bbt.beats = 1;
