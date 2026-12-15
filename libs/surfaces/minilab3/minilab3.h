@@ -135,11 +135,24 @@ class MiniLab3 : public MIDISurface
 
 	/* When true, two pushes of the encoder within DOUBLE_TAP_MS switch
 	 * pad mode, and a single push acts once that time has passed
-	 * without a second one. When false, a push acts immediately.
+	 * without a second one. When false (the default), a push acts
+	 * immediately and pad mode can only be changed in Settings.
 	 *
 	 * (A double tap rather than a long press, because the keyboard
 	 * often delivers the release of the encoder late, sometimes only
 	 * with the next message, so press length can't be measured.)
+	 *
+	 * Off by default because the two-push window is itself a race: the
+	 * single-push action is deliberately delayed by DOUBLE_TAP_MS to see
+	 * whether a second push follows, so every single push pays that
+	 * latency, and a second push that arrives just after the window
+	 * closes is silently dropped as two separate single-pushes instead
+	 * of being read as a double-tap. Shift can't be used to pick between
+	 * the two actions instead: the keyboard remaps the encoder's Shift
+	 * press to a different CC entirely (CCArmSelectedTrack) rather than
+	 * sending CCEncoderPress with Shift held. Kept here, rather than
+	 * removed, as a ready-made (if imperfect) hook for anyone who later
+	 * wants to overload the press with more than one meaning.
 	 */
 	bool encoder_double_tap () const { return _encoder_double_tap; }
 	void set_encoder_double_tap (bool yn) { _encoder_double_tap = yn; }
