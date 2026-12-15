@@ -111,6 +111,8 @@ class MiniLab3 : public MIDISurface
 	void* get_gui () const;
 	void tear_down_gui ();
 
+	std::string help_markup () const;
+
 	XMLNode& get_state () const;
 	int set_state (const XMLNode&, int version);
 

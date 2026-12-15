@@ -1516,6 +1516,12 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 			active_view.append_column (_("Control Surface"), active_model.name);
 			append_button (&active_view, active_model.has_editor, "Settings", click);
 
+			auto help_click = [this](std::string const& path) {
+				Gtk::TreeModel::Row row = *(active_store->get_iter (path));
+				help_btn_clicked (&active_view, &active_model, &row);
+			};
+			append_button (&active_view, active_model.has_help, _("Help"), help_click);
+
 			active_view.get_column(1)->set_resizable (true);
 			active_view.get_column(1)->set_expand (true);
 			active_view.set_headers_visible(false);
@@ -1669,6 +1675,7 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 				add (protocol_info);
 				add (is_device);
 				add (has_editor);
+				add (has_help);
 			}
 
 			TreeModelColumn<string> name;
@@ -1676,6 +1683,7 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 			TreeModelColumn<ControlProtocolInfo*> protocol_info;
 			TreeModelColumn<bool> is_device;
 			TreeModelColumn<bool> has_editor;
+			TreeModelColumn<bool> has_help;
 		};
 
 		void update_active_view_for (ControlProtocolInfo* cpi, bool enabled) {
@@ -1686,6 +1694,7 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 				device[devices_model.enabled] = true;
 				device[devices_model.protocol_info] = cpi;
 				device[devices_model.has_editor] = cpi->protocol->has_editor ();
+				device[devices_model.has_help] = !cpi->protocol->help_markup ().empty ();
 			} else {
 				TreeModel::Children rows = active_store->children();
 
@@ -1860,6 +1869,54 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 			win->present ();
 		}
 
+		void help_btn_clicked (TreeView* view, ControlSurfacesModelColumns* model, TreeModel::Row* row)
+		{
+			ControlProtocolInfo* cpi = (*row)[model->protocol_info];
+
+			if (!cpi || !cpi->protocol) {
+				return;
+			}
+
+			std::string const markup = cpi->protocol->help_markup ();
+
+			if (markup.empty ()) {
+				return;
+			}
+
+			auto existing = help_windows.find (cpi->name);
+			if (existing != help_windows.end ()) {
+				existing->second->present ();
+				return;
+			}
+
+			WindowTitle title (Glib::get_application_name ());
+			title += (*row)[model->name];
+			title += _("Help");
+
+			ArdourWindow* win = new ArdourWindow (*((Gtk::Window*) view->get_toplevel ()), title.get_string ());
+
+			Gtk::Label* text = manage (new Gtk::Label);
+			text->set_markup (markup);
+			text->set_line_wrap (true);
+			text->set_selectable (true);
+			text->set_alignment (0.0, 0.0);
+			text->set_padding (12, 12);
+
+			float const scale = UIConfiguration::instance ().get_ui_scale ();
+			text->set_size_request (560 * scale, -1);
+
+			Gtk::ScrolledWindow* sw = manage (new Gtk::ScrolledWindow);
+			sw->set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+			sw->add (*text);
+			sw->set_size_request (620 * scale, 560 * scale);
+
+			win->add (*sw);
+			sw->show_all ();
+			win->present ();
+
+			help_windows[cpi->name].reset (win);
+		}
+
 		void edit_clicked (GdkEventButton* ev, TreeView* view, ControlSurfacesModelColumns* model)
 		{
 			if (ev->type != GDK_2BUTTON_PRESS) {
@@ -1877,6 +1934,7 @@ class ControlSurfacesOptions : public OptionEditorMiniPage
 		TreeView devices_view;
 		TreeView active_view;
 		Gtk::ScrolledWindow active_scroller;
+		std::map<std::string, std::unique_ptr<ArdourWindow>> help_windows;
 		Gtk::ScrolledWindow devices_scroller;
 		OptionEditorHeading active_heading;
 		OptionEditorHeading devices_heading;

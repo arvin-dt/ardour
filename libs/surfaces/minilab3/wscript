@@ -5,6 +5,7 @@ import os
 minilab3_sources = [
     'minilab3.cc',
     'gui.cc',
+    'help.cc',
 ]
 
 def options(opt):

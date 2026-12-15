@@ -149,6 +149,11 @@ public:
 	virtual void* get_gui () const { return 0; }
 	virtual void tear_down_gui () {}
 
+	/* User documentation for this surface, as Pango markup. If not empty,
+	 * Preferences > Control Surfaces shows a "Help" button that displays it.
+	 */
+	virtual std::string help_markup () const { return std::string (); }
+
 	XMLNode& get_state () const;
 	int set_state (XMLNode const&, int version);
 
