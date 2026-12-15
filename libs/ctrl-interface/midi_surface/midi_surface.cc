@@ -144,10 +144,13 @@ MIDISurface::ports_release ()
 {
 	DEBUG_TRACE (DEBUG::MIDISurface, "releasing ports\n");
 
-	/* wait for button data to be flushed */
-	AsyncMIDIPort* asp;
-	asp = dynamic_cast<AsyncMIDIPort*> (_output_port);
-	asp->drain (10000, 500000);
+	/* wait for button data to be flushed (the port may never have been
+	 * registered, e.g. if the audio engine was not running)
+	 */
+	AsyncMIDIPort* asp = dynamic_cast<AsyncMIDIPort*> (_output_port);
+	if (asp) {
+		asp->drain (10000, 500000);
+	}
 
 	{
 		PBD::Mutex::Lock em (AudioEngine::instance()->process_lock());
@@ -291,7 +294,10 @@ MIDISurface::connection_handler (std::weak_ptr<ARDOUR::Port>, std::string name1,
 	 * any weird corner cases.
 	 */
 
-	if ((_connection_state != old_connection_state) && (_connection_state & (InputConnected|OutputConnected)) == (InputConnected|OutputConnected)) {
+	bool const was_connected = (old_connection_state & (InputConnected|OutputConnected)) == (InputConnected|OutputConnected);
+	bool const now_connected = (_connection_state & (InputConnected|OutputConnected)) == (InputConnected|OutputConnected);
+
+	if (now_connected && !was_connected) {
 
                 DEBUG_TRACE (DEBUG::MIDISurface, "device now connected for both input and output\n");
 
@@ -313,9 +319,17 @@ MIDISurface::connection_handler (std::weak_ptr<ARDOUR::Port>, std::string name1,
 			begin_using_device ();
 		}
 
-	} else {
-		DEBUG_TRACE (DEBUG::MIDISurface, "Device disconnected (input or output or both) or not yet fully connected\n");
+	} else if (was_connected && !now_connected) {
+		DEBUG_TRACE (DEBUG::MIDISurface, "Device disconnected (input or output or both)\n");
 		stop_using_device ();
+	} else {
+		/* Nothing changed as far as the device is concerned, e.g. an
+		 * extra connection was made to one of our ports while both
+		 * were already connected, or one port connected while the
+		 * other still isn't. Stopping here would make a fully working
+		 * surface stop parsing input until it is reconnected.
+		 */
+		DEBUG_TRACE (DEBUG::MIDISurface, "connection change does not affect device state\n");
 	}
 
 	ConnectionChange (); /* emit signal for our GUI */
