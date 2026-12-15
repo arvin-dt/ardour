@@ -67,7 +67,7 @@ enumerate_minilab3 ()
 	 * name here avoids two identical-looking, functionally different
 	 * "MiniLab 3" entries in Preferences > Control Surfaces.
 	 */
-	return { { "Arturia", { "MiniLab 3 (native)" } } };
+	return { { "Arturia", { "MiniLab 3 (DAW mode)" } } };
 }
 
 static ControlProtocolDescriptor minilab3_descriptor = {
