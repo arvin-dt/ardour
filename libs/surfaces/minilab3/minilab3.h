@@ -106,7 +106,7 @@ class MiniLab3 : public MIDISurface
 	bool encoder_press_cycles () const { return _encoder_press_cycles; }
 	void set_encoder_press_cycles (bool yn) { _encoder_press_cycles = yn; }
 
-	/* When true, the Transport Pad Bank's Tap Tempo pad steps the
+	/* When true, the Tap Tempo pad (Shift + Pad 8) steps the
 	 * 8-track bank forward, wrapping back to the first track.
 	 */
 	bool tap_tempo_banks () const { return _tap_tempo_banks; }
@@ -115,6 +115,41 @@ class MiniLab3 : public MIDISurface
 	/* Soft takeover: ignore a fader/knob until it reaches the current
 	 * value of the parameter it controls, so it never makes it jump.
 	 */
+	/* What pads 1-8 do to the 8 tracks of the bank, and what their
+	 * lights show.
+	 */
+	enum PadMode {
+		PadMute,
+		PadSolo,
+		PadRecArm,
+		PadSelect,
+	};
+
+	PadMode pad_mode () const { return _pad_mode; }
+	void set_pad_mode (PadMode);
+
+	/* Emitted when the pad mode changes, so the settings window can
+	 * follow changes made on the keyboard (double tap of the encoder).
+	 */
+	PBD::Signal<void()> PadModeChanged;
+
+	/* When true, two pushes of the encoder within DOUBLE_TAP_MS switch
+	 * pad mode, and a single push acts once that time has passed
+	 * without a second one. When false, a push acts immediately.
+	 *
+	 * (A double tap rather than a long press, because the keyboard
+	 * often delivers the release of the encoder late, sometimes only
+	 * with the next message, so press length can't be measured.)
+	 */
+	bool encoder_double_tap () const { return _encoder_double_tap; }
+	void set_encoder_double_tap (bool yn) { _encoder_double_tap = yn; }
+
+	/* Light pads in their track's colour (dimmed while the pad's state
+	 * is off) instead of plain white.
+	 */
+	bool pad_track_colors () const { return _pad_track_colors; }
+	void set_pad_track_colors (bool);
+
 	bool soft_takeover () const { return _soft_takeover; }
 	void set_soft_takeover (bool yn);
 
@@ -212,16 +247,21 @@ class MiniLab3 : public MIDISurface
 		CCArmSelectedTrack = 119,
 
 		/* Confirmed on real hardware with timestamped aseqdump
-		 * captures: the plain, unshifted press of the main encoder
-		 * sends this CC, 0 on push and 127 on release. The press acts
-		 * on the 127.
+		 * captures: the plain, unshifted press of the main encoder sends
+		 * this CC with value 0 on push and 127 on release (inverted
+		 * compared to most buttons). The keyboard also sends a lone 127
+		 * ("up") with no push before it, e.g. the first time after DAW
+		 * mode connects, which must be ignored.
 		 */
 		CCEncoderPress = 118,
 
-		/* Since firmware 1.1, these are sent by the pads when the
-		 * MiniLab 3's dedicated "Transport" Pad Bank is active (hold
-		 * Shift+Pad2 for a couple of seconds to toggle it on/off), not
-		 * the main Pad Bank A/B used for mute in handle_pad_note_on().
+		/* Sent by Shift + Pads 4-8 (Loop, Stop, Play, Record, Tap
+		 * Tempo), per the MiniLab 3 manual (v1.0.5, sections 4.1 and
+		 * 6.1.1) and confirmed with aseqdump. Shift + Pads 1-3 and
+		 * Shift + Hold/Octave are handled inside the keyboard and send
+		 * nothing usable. Since firmware 1.1 a dedicated "Transport"
+		 * pad bank (hold Shift + Pad 2) reportedly sends the same CCs
+		 * without Shift.
 		 */
 		CCLoop       = 105,
 		CCStop       = 106,
@@ -246,6 +286,9 @@ class MiniLab3 : public MIDISurface
 	bool _tap_tempo_banks;
 	bool _soft_takeover;
 	bool _encoder_press_cycles;
+	PadMode _pad_mode;
+	bool _pad_track_colors;
+	bool _encoder_double_tap;
 	mutable MiniLab3GUI* _gui;
 	void build_gui ();
 	uint32_t bank_start;
@@ -271,7 +314,25 @@ class MiniLab3 : public MIDISurface
 	void presentation_info_changed (PBD::PropertyChange const&);
 	void show_bank ();
 	void update_pad (int n);
+	std::shared_ptr<ARDOUR::AutomationControl> pad_control (int n) const;
 	void update_all_pads ();
+
+	/* The keyboard resets host-set pad colours to white on a pad bank
+	 * or mode change (including leaving its Shift layer), sometimes
+	 * just after it reports the change; repaint a little later.
+	 */
+	sigc::connection pad_repaint_connection;
+
+	/* The keyboard also resets the pads to white when Shift is
+	 * physically released, but its Shift messages often arrive early or
+	 * late, so that moment can't be caught. Repaint the pads every
+	 * PAD_REFRESH_MS while the device is in use instead.
+	 */
+	enum { PAD_REFRESH_MS = 1000 };
+	sigc::connection pad_refresh_connection;
+	bool pad_refresh ();
+	void schedule_pad_repaint (unsigned int ms);
+	bool delayed_pad_repaint ();
 	void show_toggle (std::shared_ptr<ARDOUR::Stripable>, std::string const& on, std::string const& off, bool state);
 	void encoder_turned (int delta);
 
@@ -290,6 +351,15 @@ class MiniLab3 : public MIDISurface
 	void located ();
 	std::string bar_text (samplepos_t) const;
 	void encoder_pressed ();
+
+	/* Double-tapping the encoder (two pushes within DOUBLE_TAP_MS)
+	 * switches pad mode; a single push runs encoder_pressed() once the
+	 * time has passed without a second push.
+	 */
+	enum { DOUBLE_TAP_MS = 350 };
+	sigc::connection single_tap_connection;
+	bool encoder_single_tap_timeout ();
+	void cycle_pad_mode ();
 	void next_bank_page ();
 	void select_adjacent_track (int delta);
 	int note_to_pad_index (int note_number) const;

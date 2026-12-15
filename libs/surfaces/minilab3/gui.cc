@@ -65,12 +65,22 @@ static const char* encoder_mode_names[] = {
 	N_("Jump between markers"),
 };
 
+/* order must match MiniLab3::PadMode */
+static const char* pad_mode_names[] = {
+	N_("Mute"),
+	N_("Solo"),
+	N_("Record-arm"),
+	N_("Select"),
+};
+
 MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	: _ml3 (ml3)
-	, _table (5, 2)
-	, _tap_tempo_banks (_("Tap Tempo pad steps the bank by 8 tracks (Transport Pad Bank)"))
+	, _table (8, 2)
+	, _tap_tempo_banks (_("Tap Tempo (Shift + Pad 8) steps the bank by 8 tracks"))
 	, _soft_takeover (_("Soft takeover: faders and knobs only take effect once they reach the current value"))
 	, _press_cycles (_("Pressing the encoder switches to the next mode"))
+	, _double_tap (_("Double-tap the encoder to switch pad mode"))
+	, _pad_colors (_("Show track colours on pads"))
 	, _ignore_change (false)
 {
 	set_border_width (12);
@@ -98,13 +108,36 @@ MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	_press_cycles.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::press_cycles_toggled));
 	_table.attach (_press_cycles, 1, 2, 2, 3, Gtk::FILL, Gtk::AttachOptions (0), 0, 4);
 
+	_double_tap.set_active (_ml3.encoder_double_tap ());
+	_double_tap.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::double_tap_toggled));
+	_table.attach (_double_tap, 1, 2, 3, 4, Gtk::FILL, Gtk::AttachOptions (0));
+
 	_tap_tempo_banks.set_active (_ml3.tap_tempo_banks ());
 	_tap_tempo_banks.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::tap_tempo_banks_toggled));
-	_table.attach (_tap_tempo_banks, 1, 2, 3, 4, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
+	_table.attach (_tap_tempo_banks, 1, 2, 4, 5, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
 
 	_soft_takeover.set_active (_ml3.soft_takeover ());
 	_soft_takeover.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::soft_takeover_toggled));
-	_table.attach (_soft_takeover, 1, 2, 4, 5, Gtk::FILL, Gtk::AttachOptions (0));
+	_table.attach (_soft_takeover, 1, 2, 5, 6, Gtk::FILL, Gtk::AttachOptions (0));
+
+	l = Gtk::manage (new Gtk::Label);
+	l->set_markup (string_compose ("<span weight=\"bold\">%1</span>", _("Pads:")));
+	l->set_alignment (1.0, 0.5);
+
+	for (auto n : pad_mode_names) {
+		_pad_combo.append_text (_(n));
+	}
+	_pad_combo.set_active ((int) _ml3.pad_mode ());
+	_pad_combo.signal_changed ().connect (sigc::mem_fun (*this, &MiniLab3GUI::pad_mode_changed));
+
+	_table.attach (*l, 0, 1, 6, 7, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
+	_table.attach (_pad_combo, 1, 2, 6, 7, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
+
+	_pad_colors.set_active (_ml3.pad_track_colors ());
+	_pad_colors.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::pad_colors_toggled));
+	_table.attach (_pad_colors, 1, 2, 7, 8, Gtk::FILL, Gtk::AttachOptions (0));
+
+	_ml3.PadModeChanged.connect (_pad_mode_connection, invalidator (*this), std::bind (&MiniLab3GUI::surface_pad_mode_changed, this), gui_context ());
 
 	/* follow mode changes made on the keyboard */
 	_ml3.EncoderModeChanged.connect (_mode_connection, invalidator (*this), std::bind (&MiniLab3GUI::surface_mode_changed, this), gui_context ());
@@ -120,6 +153,37 @@ MiniLab3GUI::surface_mode_changed ()
 	PBD::Unwinder<bool> uw (_ignore_change, true);
 	_encoder_combo.set_active ((int) _ml3.encoder_mode ());
 	update_help ();
+}
+
+void
+MiniLab3GUI::surface_pad_mode_changed ()
+{
+	PBD::Unwinder<bool> uw (_ignore_change, true);
+	_pad_combo.set_active ((int) _ml3.pad_mode ());
+}
+
+void
+MiniLab3GUI::pad_mode_changed ()
+{
+	if (_ignore_change) {
+		return;
+	}
+	int const row = _pad_combo.get_active_row_number ();
+	if (row >= 0) {
+		_ml3.set_pad_mode (MiniLab3::PadMode (row));
+	}
+}
+
+void
+MiniLab3GUI::pad_colors_toggled ()
+{
+	_ml3.set_pad_track_colors (_pad_colors.get_active ());
+}
+
+void
+MiniLab3GUI::double_tap_toggled ()
+{
+	_ml3.set_encoder_double_tap (_double_tap.get_active ());
 }
 
 void

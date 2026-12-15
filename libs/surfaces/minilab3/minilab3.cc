@@ -120,6 +120,9 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	, _tap_tempo_banks (false)
 	, _soft_takeover (true)
 	, _encoder_press_cycles (true)
+	, _pad_mode (PadMute)
+	, _pad_track_colors (true)
+	, _encoder_double_tap (true)
 	, _gui (nullptr)
 	, bank_start (0)
 	, pending_locate (LocateNone)
@@ -207,11 +210,23 @@ MiniLab3::switch_bank (uint32_t base)
 		/* track removed: refill the bank from the same position */
 		strips[n]->DropReferences.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::refill_bank, this), this);
 
-		/* keep the pad light in step with mute, whoever changes it */
-		std::shared_ptr<AutomationControl> mc = strips[n]->mute_control ();
-		if (mc) {
-			mc->Changed.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::update_pad, this, n), this);
+		/* keep the pad light in step with whatever it shows, whoever
+		 * changes it. Watch all states, so a pad-mode change needs no
+		 * reconnection.
+		 */
+		std::shared_ptr<AutomationControl> acs[] = {
+			strips[n]->mute_control (),
+			strips[n]->solo_control (),
+			strips[n]->rec_enable_control (),
+		};
+		for (auto const& ac : acs) {
+			if (ac) {
+				ac->Changed.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::update_pad, this, n), this);
+			}
 		}
+
+		/* track colour and selection */
+		strips[n]->presentation_info ().PropertyChanged.connect (strip_connections, invalidator (*this), std::bind (&MiniLab3::update_pad, this, n), this);
 	}
 
 	/* the controls now point at different parameters */
@@ -263,21 +278,127 @@ MiniLab3::show_bank ()
 	display_text (string_compose (_("Tracks %1-%2"), bank_start + 1, bank_start + count), strips[0]->name ());
 }
 
+std::shared_ptr<AutomationControl>
+MiniLab3::pad_control (int n) const
+{
+	if (!strips[n]) {
+		return std::shared_ptr<AutomationControl> ();
+	}
+
+	switch (_pad_mode) {
+	case PadMute:   return strips[n]->mute_control ();
+	case PadSolo:   return strips[n]->solo_control ();
+	case PadRecArm: return strips[n]->rec_enable_control (); /* busses have none */
+	case PadSelect: break;
+	}
+
+	return std::shared_ptr<AutomationControl> ();
+}
+
 void
 MiniLab3::update_pad (int n)
 {
 	PadID const id = PadID (Pad1 + n);
 
-	if (!strips[n] || !strips[n]->mute_control ()) {
+	if (!strips[n]) {
 		set_pad_color (id, 0x00, 0x00, 0x00);
 		return;
 	}
 
-	if (strips[n]->mute_control ()->get_value () != 0.0) {
-		set_pad_color (id, 0x7f, 0x00, 0x00);
-	} else {
-		set_pad_color (id, 0x00, 0x7f, 0x00);
+	/* The "off" colour: the track's colour, or plain white, scaled
+	 * down so an active pad clearly stands out. Ardour colours are
+	 * 0xRRGGBBAA with 8 bits per channel; the MiniLab takes 7.
+	 */
+	uint8_t r = 0x7f, g = 0x7f, b = 0x7f;
+	if (_pad_track_colors) {
+		uint32_t const c = strips[n]->presentation_info ().color ();
+		r = (c >> 25) & 0x7f;
+		g = (c >> 17) & 0x7f;
+		b = (c >> 9) & 0x7f;
 	}
+
+	bool active = false;
+
+	if (_pad_mode == PadSelect) {
+		active = strips[n]->is_selected ();
+	} else {
+		std::shared_ptr<AutomationControl> ac = pad_control (n);
+		active = ac && ac->get_value () != 0.0;
+	}
+
+	if (!active) {
+		set_pad_color (id, r / 5, g / 5, b / 5);
+		return;
+	}
+
+	/* active: Ardour's own button colours, so a pad reads the same as
+	 * the mixer strip; Select shows the track colour at full brightness.
+	 */
+	switch (_pad_mode) {
+	case PadMute:   set_pad_color (id, 0x7f, 0x6a, 0x00); break; /* yellow */
+	case PadSolo:   set_pad_color (id, 0x00, 0x7f, 0x00); break; /* green */
+	case PadRecArm: set_pad_color (id, 0x7f, 0x00, 0x00); break; /* red */
+	case PadSelect: set_pad_color (id, r, g, b); break;
+	}
+}
+
+bool
+MiniLab3::encoder_single_tap_timeout ()
+{
+	/* no second push came in time: it was a single tap */
+	encoder_pressed ();
+	return false; /* one-shot */
+}
+
+void
+MiniLab3::cycle_pad_mode ()
+{
+	PadMode const next = PadMode ((_pad_mode + 1) % (PadSelect + 1));
+	set_pad_mode (next);
+
+	char const* name = "";
+	switch (next) {
+	case PadMute:   name = _("Mute"); break;
+	case PadSolo:   name = _("Solo"); break;
+	case PadRecArm: name = _("Record-arm"); break;
+	case PadSelect: name = _("Select"); break;
+	}
+	display_text (_("Pads"), name);
+}
+
+void
+MiniLab3::set_pad_mode (PadMode m)
+{
+	if (m == _pad_mode) {
+		return;
+	}
+	_pad_mode = m;
+	PadModeChanged (); /* EMIT SIGNAL */
+	/* may be called from the GUI thread: repaint in the surface thread */
+	call_slot (invalidator (*this), std::bind (&MiniLab3::update_all_pads, this));
+}
+
+void
+MiniLab3::set_pad_track_colors (bool yn)
+{
+	_pad_track_colors = yn;
+	call_slot (invalidator (*this), std::bind (&MiniLab3::update_all_pads, this));
+}
+
+void
+MiniLab3::schedule_pad_repaint (unsigned int ms)
+{
+	pad_repaint_connection.disconnect ();
+	Glib::RefPtr<Glib::TimeoutSource> timeout = Glib::TimeoutSource::create (ms);
+	pad_repaint_connection = timeout->connect (sigc::mem_fun (*this, &MiniLab3::delayed_pad_repaint));
+	timeout->attach (main_loop ()->get_context ());
+}
+
+bool
+MiniLab3::delayed_pad_repaint ()
+{
+	update_all_pads ();
+	return false; /* one-shot */
 }
 
 void
@@ -604,9 +725,10 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		shift_held = (val != 0);
 		if (!shift_held) {
 			/* the keyboard shows its own Shift-layer pad lights while
-			 * Shift is held; put the mute colours back afterwards.
+			 * Shift is held, and resets the pads to white when it
+			 * leaves that layer: repaint once it has done so.
 			 */
-			update_all_pads ();
+			schedule_pad_repaint (150);
 		}
 		return;
 
@@ -637,8 +759,31 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		return;
 
 	case CCEncoderPress:
+		/* 0 = push, 127 = release (see CCEncoderPress) */
 		if (val != 0) {
+			/* release: its timing is unreliable (see
+			 * encoder_double_tap()), so it isn't used.
+			 */
+			return;
+		}
+
+		if (!_encoder_double_tap) {
+			/* act straight away on push */
 			encoder_pressed ();
+			return;
+		}
+
+		if (single_tap_connection.connected ()) {
+			/* second push in time: double tap */
+			single_tap_connection.disconnect ();
+			cycle_pad_mode ();
+			return;
+		}
+
+		{
+			Glib::RefPtr<Glib::TimeoutSource> timeout = Glib::TimeoutSource::create (DOUBLE_TAP_MS);
+			single_tap_connection = timeout->connect (sigc::mem_fun (*this, &MiniLab3::encoder_single_tap_timeout));
+			timeout->attach (main_loop ()->get_context ());
 		}
 		return;
 
@@ -792,22 +937,37 @@ MiniLab3::handle_pad_note_on (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		return;
 	}
 
-	std::shared_ptr<AutomationControl> ac = strips[pad]->mute_control ();
-	if (!ac) {
+	if (_pad_mode == PadSelect) {
+		/* follow_selection() shows "Selected / <name>" */
+		set_stripable_selection (strips[pad]);
 		return;
 	}
 
-	bool const now_muted = (ac->get_value () == 0.0);
-	ac->set_value (now_muted ? 1.0 : 0.0, Controllable::NoGroup);
+	std::shared_ptr<AutomationControl> ac = pad_control (pad);
+	if (!ac) {
+		/* e.g. Rec-arm on a bus */
+		return;
+	}
+
+	bool const on = (ac->get_value () == 0.0);
+	ac->set_value (on ? 1.0 : 0.0, Controllable::NoGroup);
 
 	/* the pad light is repainted by update_pad() once the change has
-	 * actually happened (mute is applied in the process thread).
+	 * actually happened (these are applied in the process thread).
 	 */
-	show_toggle (strips[pad], _("Muted"), _("Unmuted"), now_muted);
+	switch (_pad_mode) {
+	case PadMute:   show_toggle (strips[pad], _("Muted"), _("Unmuted"), on); break;
+	case PadSolo:   show_toggle (strips[pad], _("Soloed"), _("Unsoloed"), on); break;
+	case PadRecArm: show_toggle (strips[pad], _("Armed"), _("Disarmed"), on); break;
+	case PadSelect: break;
+	}
 }
 
 MiniLab3::~MiniLab3 ()
 {
+	single_tap_connection.disconnect ();
+	pad_repaint_connection.disconnect ();
+	pad_refresh_connection.disconnect ();
 	strip_connections.drop_connections ();
 	session_connections.drop_connections ();
 	BaseUI::quit ();
@@ -858,7 +1018,25 @@ MiniLab3::begin_using_device ()
 	send_init_sequence ();
 	transport_state_changed ();
 	update_all_pads ();
+
+	pad_refresh_connection.disconnect ();
+	Glib::RefPtr<Glib::TimeoutSource> timeout = Glib::TimeoutSource::create (PAD_REFRESH_MS);
+	pad_refresh_connection = timeout->connect (sigc::mem_fun (*this, &MiniLab3::pad_refresh));
+	timeout->attach (main_loop ()->get_context ());
+
 	return 0;
+}
+
+bool
+MiniLab3::pad_refresh ()
+{
+	/* leave the keyboard's own Shift-layer lights alone while Shift is
+	 * (as far as we know) held
+	 */
+	if (!shift_held) {
+		update_all_pads ();
+	}
+	return true; /* keep running */
 }
 
 void
@@ -880,6 +1058,17 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 	 * F0 7E <device-id> 06 02 <manufacturer-id x3> <family-lo> <family-hi> <member-lo> <member-hi> <version x4> F7
 	 * Arturia's manufacturer ID is 00 20 6B.
 	 */
+	/* Pad bank report from the keyboard: F0 00 20 6B 7F 42 02 00 40 63 <bank> F7.
+	 * It has just reset the pad colours to white; put ours back.
+	 */
+	if (count >= 12 && buf[0] == 0xf0 && buf[1] == 0x00 && buf[2] == 0x20 && buf[3] == 0x6b &&
+	    buf[4] == 0x7f && buf[5] == 0x42 && buf[6] == 0x02 && buf[7] == 0x00 &&
+	    buf[8] == 0x40 && buf[9] == 0x63) {
+		DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("keyboard reports pad bank %1\n", (int) buf[10]));
+		schedule_pad_repaint (50);
+		return;
+	}
+
 	if (count >= 12 && buf[0] == 0xf0 && buf[1] == 0x7e && buf[3] == 0x06 && buf[4] == 0x02 &&
 	    buf[5] == 0x00 && buf[6] == 0x20 && buf[7] == 0x6b) {
 		DEBUG_TRACE (DEBUG::MiniLab3, string_compose ("device inquiry reply, family=%1 %2 member=%3 %4\n",
@@ -899,6 +1088,7 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 int
 MiniLab3::stop_using_device ()
 {
+	pad_refresh_connection.disconnect ();
 	return MIDISurface::stop_using_device ();
 }
 
@@ -927,6 +1117,14 @@ MiniLab3::send_init_sequence ()
 {
 	/* "Seems to only be needed for showing text on the display." */
 	sysex_write (MidiByteArray (5, 0x02, 0x02, 0x40, 0x6a, 0x21));
+
+	/* "Select Pad Bank" A, from community documentation of Arturia's
+	 * protocol: https://forum.arturia.com/t/sysex-protocol-documentation/5746
+	 * Without it the keyboard announces its pad bank on the first touch
+	 * after connecting and resets the pad colours. In DAW mode both
+	 * banks send the same notes, so forcing A loses nothing.
+	 */
+	sysex_write (MidiByteArray (5, 0x02, 0x00, 0x40, 0x63, 0x00));
 }
 
 void
@@ -992,6 +1190,9 @@ MiniLab3::get_state () const
 	node.set_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 	node.set_property (X_("soft-takeover"), _soft_takeover);
 	node.set_property (X_("encoder-press-cycles"), _encoder_press_cycles);
+	node.set_property (X_("pad-mode"), (int) _pad_mode);
+	node.set_property (X_("pad-track-colors"), _pad_track_colors);
+	node.set_property (X_("encoder-double-tap"), _encoder_double_tap);
 	return node;
 }
 
@@ -1010,6 +1211,16 @@ MiniLab3::set_state (const XMLNode& node, int version)
 	node.get_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 	node.get_property (X_("soft-takeover"), _soft_takeover);
 	node.get_property (X_("encoder-press-cycles"), _encoder_press_cycles);
+
+	int pm;
+	if (node.get_property (X_("pad-mode"), pm) && pm >= PadMute && pm <= PadSelect) {
+		_pad_mode = PadMode (pm);
+	}
+	node.get_property (X_("pad-track-colors"), _pad_track_colors);
+	node.get_property (X_("encoder-double-tap"), _encoder_double_tap);
+
+	/* the pads may already be lit with the defaults */
+	call_slot (invalidator (*this), std::bind (&MiniLab3::update_all_pads, this));
 
 	return 0;
 }

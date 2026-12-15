@@ -44,15 +44,23 @@ class MiniLab3GUI : public Gtk::VBox
 	Gtk::CheckButton    _tap_tempo_banks;
 	Gtk::CheckButton    _soft_takeover;
 	Gtk::CheckButton    _press_cycles;
+	Gtk::CheckButton    _double_tap;
+	Gtk::ComboBoxText   _pad_combo;
+	Gtk::CheckButton    _pad_colors;
 	bool                _ignore_change;
 
 	PBD::ScopedConnection _mode_connection;
+	PBD::ScopedConnection _pad_mode_connection;
+	void surface_pad_mode_changed ();
 
 	void encoder_mode_changed ();
 	void update_help ();
 	void tap_tempo_banks_toggled ();
 	void soft_takeover_toggled ();
 	void press_cycles_toggled ();
+	void double_tap_toggled ();
+	void pad_mode_changed ();
+	void pad_colors_toggled ();
 	void surface_mode_changed ();
 };
 
