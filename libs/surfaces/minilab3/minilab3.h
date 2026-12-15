@@ -207,6 +207,7 @@ class MiniLab3 : public MIDISurface
 	void connect_session_signals ();
 
 	void send_init_sequence ();
+	void send_daw_disconnect ();
 	void set_pad_color (PadID id, uint8_t r, uint8_t g, uint8_t b);
 	void display_text (std::string const& line1, std::string const& line2);
 

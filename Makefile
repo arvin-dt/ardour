@@ -67,10 +67,14 @@ LAUNCH       = $(if $(filter pipewire,$(JACK)),$(JACK_CMD))
 # release it on exit, Ctrl-C included.
 PW_SETTINGS  = pw-metadata -n settings 0
 PW_RELEASE   = $(PW_SETTINGS) clock.force-quantum 0 >/dev/null; $(PW_SETTINGS) clock.force-rate 0 >/dev/null
-PW_FORCE     = trap '$(PW_RELEASE)' EXIT INT TERM; \
-	$(PW_SETTINGS) clock.force-quantum $(JACK_PERIOD) >/dev/null; \
+PW_FORCE     = $(PW_SETTINGS) clock.force-quantum $(JACK_PERIOD) >/dev/null; \
 	$(PW_SETTINGS) clock.force-rate $(JACK_RATE) >/dev/null;
-FORCE        = $(if $(filter pipewire,$(JACK)),$(PW_FORCE))
+# If Ardour crashes it can't hand the Arturia MiniLab 3 back to its own pad
+# colours and display, so send the "DAW Disconnect" SysEx after every exit.
+# Harmless if no MiniLab 3 is connected.
+MINILAB3_RESET = aseqsend -p Minilab3:0 "F0 00 20 6B 7F 42 02 02 40 6A 20 F7" >/dev/null 2>&1 || true
+ON_EXIT      = $(if $(filter pipewire,$(JACK)),$(PW_RELEASE); )$(MINILAB3_RESET)
+FORCE        = trap '$(ON_EXIT)' EXIT INT TERM; $(if $(filter pipewire,$(JACK)),$(PW_FORCE))
 JACK_LAUNCHER = ardour$(MAJOR)-jack
 
 DIST     ?= dist

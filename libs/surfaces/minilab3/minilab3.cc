@@ -972,6 +972,17 @@ MiniLab3::~MiniLab3 ()
 	session_connections.drop_connections ();
 	BaseUI::quit ();
 	tear_down_gui ();
+
+	/* "DAW Disconnect", the counterpart of the connect message sent by
+	 * send_init_sequence(): hands the pads and display back to the
+	 * keyboard's own (standalone) colours and screens. The bytes come
+	 * from community documentation of Arturia's protocol, see
+	 * https://forum.arturia.com/t/sysex-protocol-documentation/5746
+	 * MIDISurface::drop() drains the output port afterwards, so this
+	 * still goes out when Ardour quits or the surface is turned off.
+	 */
+	send_daw_disconnect ();
+
 	MIDISurface::drop ();
 }
 
@@ -1088,8 +1099,21 @@ MiniLab3::handle_midi_sysex (MIDI::Parser&, MIDI::byte* buf, size_t count)
 int
 MiniLab3::stop_using_device ()
 {
+	/* Don't send DAW Disconnect here: stop_using_device() also runs
+	 * when a port connection changes, and the keyboard would then drop
+	 * out of DAW mode while Ardour still expects to control it. It is
+	 * sent from the destructor instead.
+	 */
 	pad_refresh_connection.disconnect ();
 	return MIDISurface::stop_using_device ();
+}
+
+void
+MiniLab3::send_daw_disconnect ()
+{
+	if (_output_port) {
+		sysex_write (MidiByteArray (5, 0x02, 0x02, 0x40, 0x6a, 0x20));
+	}
 }
 
 void
@@ -1115,7 +1139,7 @@ MiniLab3::sysex_write (MidiByteArray const& body)
 void
 MiniLab3::send_init_sequence ()
 {
-	/* "Seems to only be needed for showing text on the display." */
+	/* "DAW Connect". Also needed for showing text on the display. */
 	sysex_write (MidiByteArray (5, 0x02, 0x02, 0x40, 0x6a, 0x21));
 
 	/* "Select Pad Bank" A, from community documentation of Arturia's
