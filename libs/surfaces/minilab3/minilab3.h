@@ -274,6 +274,21 @@ class MiniLab3 : public MIDISurface
 	void update_all_pads ();
 	void show_toggle (std::shared_ptr<ARDOUR::Stripable>, std::string const& on, std::string const& off, bool state);
 	void encoder_turned (int delta);
+
+	/* Show where the playhead landed after a jump the surface asked
+	 * for. The locate happens asynchronously, so remember what kind of
+	 * jump was requested and report it when Session::Located fires.
+	 */
+	enum LocateFeedback {
+		LocateNone,
+		LocatePlayhead,
+		LocateMarker,
+	};
+	LocateFeedback pending_locate;
+	int64_t        pending_locate_time; /* g_get_monotonic_time() of the request */
+	void request_locate_feedback (LocateFeedback);
+	void located ();
+	std::string bar_text (samplepos_t) const;
 	void encoder_pressed ();
 	void next_bank_page ();
 	void select_adjacent_track (int delta);

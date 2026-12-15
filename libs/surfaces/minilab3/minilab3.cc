@@ -33,6 +33,7 @@
 #include "ardour/dB.h"
 #include "ardour/debug.h"
 #include "ardour/gain_control.h"
+#include "ardour/location.h"
 #include "ardour/mute_control.h"
 #include "ardour/presentation_info.h"
 #include "ardour/selection.h"
@@ -40,6 +41,8 @@
 #include "ardour/stripable.h"
 
 #include "gtkmm2ext/gui_thread.h"
+
+#include "temporal/tempo.h"
 
 #include "midi++/parser.h"
 #include "midi++/port.h"
@@ -119,6 +122,8 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	, _encoder_press_cycles (true)
 	, _gui (nullptr)
 	, bank_start (0)
+	, pending_locate (LocateNone)
+	, pending_locate_time (0)
 {
 	/* Give the surface its own event loop thread, as other MIDISurface
 	 * drivers do. Without it, requests queued from other threads (mute
@@ -149,6 +154,7 @@ MiniLab3::connect_session_signals ()
 
 	session->RecordStateChanged.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::record_state_changed, this), this);
 	session->TransportStateChange.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::transport_state_changed, this), this);
+	session->Located.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::located, this), this);
 
 	/* tracks added, removed or reordered: re-fetch the current bank */
 	session->RouteAdded.connect (session_connections, invalidator (*this), std::bind (&MiniLab3::refill_bank, this), this);
@@ -429,9 +435,11 @@ MiniLab3::encoder_turned (int delta)
 		show_bank ();
 		break;
 	case EncoderPlayhead:
+		request_locate_feedback (LocatePlayhead);
 		jump_by_bars (delta);
 		break;
 	case EncoderMarkers:
+		request_locate_feedback (LocateMarker);
 		if (delta > 0) {
 			next_marker ();
 		} else {
@@ -439,6 +447,87 @@ MiniLab3::encoder_turned (int delta)
 		}
 		break;
 	}
+}
+
+void
+MiniLab3::request_locate_feedback (LocateFeedback what)
+{
+	pending_locate = what;
+	pending_locate_time = g_get_monotonic_time ();
+}
+
+std::string
+MiniLab3::bar_text (samplepos_t pos) const
+{
+	Temporal::BBT_Time const bbt = Temporal::TempoMap::fetch ()->bbt_at (Temporal::timepos_t (pos));
+
+	if (bbt.beats == 1 && bbt.ticks == 0) {
+		return string_compose (_("Bar %1"), bbt.bars);
+	}
+	return string_compose (_("Bar %1 Beat %2"), bbt.bars, bbt.beats);
+}
+
+void
+MiniLab3::located ()
+{
+	LocateFeedback const what = pending_locate;
+	pending_locate = LocateNone;
+
+	/* only report jumps we asked for, and only recently: a marker jump
+	 * with no marker to go to never locates, and a later locate made
+	 * with the mouse must not be reported as ours.
+	 */
+	if (what == LocateNone || g_get_monotonic_time () - pending_locate_time > 1000000) {
+		return;
+	}
+
+	samplepos_t const pos = session->transport_sample ();
+
+	if (what == LocatePlayhead) {
+		display_text (_("Playhead"), bar_text (pos));
+		return;
+	}
+
+	/* Find the marker the playhead landed on. If the transport is
+	 * rolling it has already moved on a little, so allow some slack.
+	 */
+	samplecnt_t const slack = session->sample_rate () / 4;
+	samplecnt_t best_dist = slack + 1;
+	std::string name;
+
+	for (auto const& l : session->locations ()->list ()) {
+		if (l->is_cue_marker ()) {
+			continue;
+		}
+
+		samplecnt_t const ds = std::llabs (pos - l->start ().samples ());
+		if (ds < best_dist) {
+			best_dist = ds;
+			if (l->is_session_range ()) {
+				name = _("Session start");
+			} else {
+				name = l->name ();
+			}
+		}
+
+		if (!l->is_mark ()) {
+			samplecnt_t const de = std::llabs (pos - l->end ().samples ());
+			if (de < best_dist) {
+				best_dist = de;
+				if (l->is_session_range ()) {
+					name = _("Session end");
+				} else {
+					name = string_compose (_("%1 end"), l->name ());
+				}
+			}
+		}
+	}
+
+	if (name.empty ()) {
+		name = _("Marker");
+	}
+
+	display_text (name, bar_text (pos));
 }
 
 void
