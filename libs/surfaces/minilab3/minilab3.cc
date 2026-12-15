@@ -116,6 +116,7 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	, _encoder_mode (EncoderBank)
 	, _tap_tempo_banks (false)
 	, _soft_takeover (true)
+	, _encoder_press_cycles (true)
 	, _gui (nullptr)
 	, bank_start (0)
 {
@@ -443,6 +444,20 @@ MiniLab3::encoder_turned (int delta)
 void
 MiniLab3::encoder_pressed ()
 {
+	if (_encoder_press_cycles) {
+		EncoderMode const next = EncoderMode ((_encoder_mode + 1) % (EncoderMarkers + 1));
+		set_encoder_mode (next);
+
+		char const* name = "";
+		switch (next) {
+		case EncoderBank:     name = _("Bank tracks"); break;
+		case EncoderPlayhead: name = _("Playhead"); break;
+		case EncoderMarkers:  name = _("Markers"); break;
+		}
+		display_text (_("Encoder"), name);
+		return;
+	}
+
 	switch (_encoder_mode) {
 	case EncoderBank:
 		if (strips[0]) {
@@ -480,7 +495,11 @@ MiniLab3::next_bank_page ()
 void
 MiniLab3::set_encoder_mode (EncoderMode m)
 {
+	if (m == _encoder_mode) {
+		return;
+	}
 	_encoder_mode = m;
+	EncoderModeChanged (); /* EMIT SIGNAL */
 }
 
 void
@@ -515,14 +534,21 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		/* On real hardware, holding Shift repurposes this CC to also
 		 * carry relative rotation ticks (same ~55-72 range as
 		 * CCEncoder above) for track browsing. Shift + Press is a
-		 * separate CC (CCArmSelectedTrack); this one's press/release
-		 * value (127/0) is just the plain, unshifted encoder click.
+		 * separate CC (CCArmSelectedTrack), and so is the plain press
+		 * (CCEncoderPress). Ignore 0 and 127 in case either is ever
+		 * sent here: they would otherwise read as rotation steps.
 		 */
-		if (val >= 65) {
+		if (val == 0 || val == 127) {
+			return;
+		} else if (val > 64) {
 			select_adjacent_track (1);
-		} else if (val <= 62) {
+		} else if (val < 64) {
 			select_adjacent_track (-1);
-		} else if (val != 0) {
+		}
+		return;
+
+	case CCEncoderPress:
+		if (val != 0) {
 			encoder_pressed ();
 		}
 		return;
@@ -543,7 +569,13 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 
 	case CCStop:
 		if (val != 0) {
-			transport_stop ();
+			if (session->transport_stopped_or_stopping ()) {
+				/* Stop while already stopped: return to the start */
+				goto_start ();
+				display_text (X_("Ardour"), _("Go to start"));
+			} else {
+				transport_stop ();
+			}
 		}
 		return;
 
@@ -870,6 +902,7 @@ MiniLab3::get_state () const
 	node.set_property (X_("encoder-mode"), (int) _encoder_mode);
 	node.set_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 	node.set_property (X_("soft-takeover"), _soft_takeover);
+	node.set_property (X_("encoder-press-cycles"), _encoder_press_cycles);
 	return node;
 }
 
@@ -887,6 +920,7 @@ MiniLab3::set_state (const XMLNode& node, int version)
 
 	node.get_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 	node.get_property (X_("soft-takeover"), _soft_takeover);
+	node.get_property (X_("encoder-press-cycles"), _encoder_press_cycles);
 
 	return 0;
 }

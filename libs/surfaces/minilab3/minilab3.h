@@ -95,6 +95,17 @@ class MiniLab3 : public MIDISurface
 	EncoderMode encoder_mode () const { return _encoder_mode; }
 	void set_encoder_mode (EncoderMode);
 
+	/* Emitted (from the surface thread) when the encoder mode changes,
+	 * so the settings window can follow changes made on the keyboard.
+	 */
+	PBD::Signal<void()> EncoderModeChanged;
+
+	/* When true, pressing the main encoder (without Shift) switches to
+	 * the next encoder mode instead of doing the mode's press action.
+	 */
+	bool encoder_press_cycles () const { return _encoder_press_cycles; }
+	void set_encoder_press_cycles (bool yn) { _encoder_press_cycles = yn; }
+
 	/* When true, the Transport Pad Bank's Tap Tempo pad steps the
 	 * 8-track bank forward, wrapping back to the first track.
 	 */
@@ -200,6 +211,13 @@ class MiniLab3 : public MIDISurface
 		 */
 		CCArmSelectedTrack = 119,
 
+		/* Confirmed on real hardware with timestamped aseqdump
+		 * captures: the plain, unshifted press of the main encoder
+		 * sends this CC, 0 on push and 127 on release. The press acts
+		 * on the 127.
+		 */
+		CCEncoderPress = 118,
+
 		/* Since firmware 1.1, these are sent by the pads when the
 		 * MiniLab 3's dedicated "Transport" Pad Bank is active (hold
 		 * Shift+Pad2 for a couple of seconds to toggle it on/off), not
@@ -227,6 +245,7 @@ class MiniLab3 : public MIDISurface
 	EncoderMode _encoder_mode;
 	bool _tap_tempo_banks;
 	bool _soft_takeover;
+	bool _encoder_press_cycles;
 	mutable MiniLab3GUI* _gui;
 	void build_gui ();
 	uint32_t bank_start;

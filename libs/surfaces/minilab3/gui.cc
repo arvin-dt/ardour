@@ -17,6 +17,9 @@
  */
 
 #include "pbd/compose.h"
+#include "pbd/unwind.h"
+
+#include "gtkmm2ext/gui_thread.h"
 
 #include "minilab3.h"
 #include "gui.h"
@@ -64,9 +67,11 @@ static const char* encoder_mode_names[] = {
 
 MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	: _ml3 (ml3)
-	, _table (4, 2)
+	, _table (5, 2)
 	, _tap_tempo_banks (_("Tap Tempo pad steps the bank by 8 tracks (Transport Pad Bank)"))
 	, _soft_takeover (_("Soft takeover: faders and knobs only take effect once they reach the current value"))
+	, _press_cycles (_("Pressing the encoder switches to the next mode"))
+	, _ignore_change (false)
 {
 	set_border_width (12);
 
@@ -89,13 +94,20 @@ MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	_table.attach (_encoder_combo, 1, 2, 0, 1, Gtk::FILL, Gtk::AttachOptions (0));
 	_table.attach (_encoder_help, 1, 2, 1, 2, Gtk::FILL, Gtk::AttachOptions (0));
 
+	_press_cycles.set_active (_ml3.encoder_press_cycles ());
+	_press_cycles.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::press_cycles_toggled));
+	_table.attach (_press_cycles, 1, 2, 2, 3, Gtk::FILL, Gtk::AttachOptions (0), 0, 4);
+
 	_tap_tempo_banks.set_active (_ml3.tap_tempo_banks ());
 	_tap_tempo_banks.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::tap_tempo_banks_toggled));
-	_table.attach (_tap_tempo_banks, 1, 2, 2, 3, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
+	_table.attach (_tap_tempo_banks, 1, 2, 3, 4, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
 
 	_soft_takeover.set_active (_ml3.soft_takeover ());
 	_soft_takeover.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::soft_takeover_toggled));
-	_table.attach (_soft_takeover, 1, 2, 3, 4, Gtk::FILL, Gtk::AttachOptions (0));
+	_table.attach (_soft_takeover, 1, 2, 4, 5, Gtk::FILL, Gtk::AttachOptions (0));
+
+	/* follow mode changes made on the keyboard */
+	_ml3.EncoderModeChanged.connect (_mode_connection, invalidator (*this), std::bind (&MiniLab3GUI::surface_mode_changed, this), gui_context ());
 
 	pack_start (_table, false, false);
 
@@ -103,8 +115,26 @@ MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 }
 
 void
+MiniLab3GUI::surface_mode_changed ()
+{
+	PBD::Unwinder<bool> uw (_ignore_change, true);
+	_encoder_combo.set_active ((int) _ml3.encoder_mode ());
+	update_help ();
+}
+
+void
+MiniLab3GUI::press_cycles_toggled ()
+{
+	_ml3.set_encoder_press_cycles (_press_cycles.get_active ());
+	update_help ();
+}
+
+void
 MiniLab3GUI::encoder_mode_changed ()
 {
+	if (_ignore_change) {
+		return;
+	}
 	int const row = _encoder_combo.get_active_row_number ();
 	if (row < 0) {
 		return;
@@ -144,6 +174,10 @@ MiniLab3GUI::update_help ()
 		turn  = _("jump to previous/next marker");
 		press = _("go to session start");
 		break;
+	}
+
+	if (_ml3.encoder_press_cycles ()) {
+		press = _("switch to the next mode");
 	}
 
 	_encoder_help.set_markup (string_compose (

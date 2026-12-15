@@ -25,6 +25,8 @@
 #include <ytkmm/label.h>
 #include <ytkmm/table.h>
 
+#include "pbd/signals.h"
+
 namespace ArdourSurface {
 
 class MiniLab3;
@@ -41,11 +43,17 @@ class MiniLab3GUI : public Gtk::VBox
 	Gtk::Label          _encoder_help;
 	Gtk::CheckButton    _tap_tempo_banks;
 	Gtk::CheckButton    _soft_takeover;
+	Gtk::CheckButton    _press_cycles;
+	bool                _ignore_change;
+
+	PBD::ScopedConnection _mode_connection;
 
 	void encoder_mode_changed ();
 	void update_help ();
 	void tap_tempo_banks_toggled ();
 	void soft_takeover_toggled ();
+	void press_cycles_toggled ();
+	void surface_mode_changed ();
 };
 
 } /* namespace */
