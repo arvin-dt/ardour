@@ -93,6 +93,12 @@ class MiniLab3 : public MIDISurface
 	EncoderMode encoder_mode () const { return _encoder_mode; }
 	void set_encoder_mode (EncoderMode);
 
+	/* When true, the Transport Pad Bank's Tap Tempo pad steps the
+	 * 8-track bank forward, wrapping back to the first track.
+	 */
+	bool tap_tempo_banks () const { return _tap_tempo_banks; }
+	void set_tap_tempo_banks (bool yn) { _tap_tempo_banks = yn; }
+
 	bool has_editor () const { return true; }
 	void* get_gui () const;
 	void tear_down_gui ();
@@ -209,6 +215,7 @@ class MiniLab3 : public MIDISurface
 
 	bool shift_held;
 	EncoderMode _encoder_mode;
+	bool _tap_tempo_banks;
 	mutable MiniLab3GUI* _gui;
 	void build_gui ();
 	uint32_t bank_start;
@@ -217,6 +224,7 @@ class MiniLab3 : public MIDISurface
 	void switch_bank (uint32_t base);
 	void encoder_turned (int delta);
 	void encoder_pressed ();
+	void next_bank_page ();
 	void select_adjacent_track (int delta);
 	int note_to_pad_index (int note_number) const;
 };

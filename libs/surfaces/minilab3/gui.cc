@@ -64,7 +64,8 @@ static const char* encoder_mode_names[] = {
 
 MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	: _ml3 (ml3)
-	, _table (2, 2)
+	, _table (3, 2)
+	, _tap_tempo_banks (_("Tap Tempo pad steps the bank by 8 tracks (Transport Pad Bank)"))
 {
 	set_border_width (12);
 
@@ -87,6 +88,10 @@ MiniLab3GUI::MiniLab3GUI (MiniLab3& ml3)
 	_table.attach (_encoder_combo, 1, 2, 0, 1, Gtk::FILL, Gtk::AttachOptions (0));
 	_table.attach (_encoder_help, 1, 2, 1, 2, Gtk::FILL, Gtk::AttachOptions (0));
 
+	_tap_tempo_banks.set_active (_ml3.tap_tempo_banks ());
+	_tap_tempo_banks.signal_toggled ().connect (sigc::mem_fun (*this, &MiniLab3GUI::tap_tempo_banks_toggled));
+	_table.attach (_tap_tempo_banks, 1, 2, 2, 3, Gtk::FILL, Gtk::AttachOptions (0), 0, 8);
+
 	pack_start (_table, false, false);
 
 	update_help ();
@@ -101,6 +106,12 @@ MiniLab3GUI::encoder_mode_changed ()
 	}
 	_ml3.set_encoder_mode (MiniLab3::EncoderMode (row));
 	update_help ();
+}
+
+void
+MiniLab3GUI::tap_tempo_banks_toggled ()
+{
+	_ml3.set_tap_tempo_banks (_tap_tempo_banks.get_active ());
 }
 
 void

@@ -112,6 +112,7 @@ MiniLab3::MiniLab3 (ARDOUR::Session& s)
 	: MIDISurface (s, X_("Arturia MiniLab 3"), X_("MiniLab 3"), false)
 	, shift_held (false)
 	, _encoder_mode (EncoderBank)
+	, _tap_tempo_banks (false)
 	, _gui (nullptr)
 	, bank_start (0)
 {
@@ -231,6 +232,25 @@ MiniLab3::encoder_pressed ()
 }
 
 void
+MiniLab3::next_bank_page ()
+{
+	uint32_t const next = bank_start + 8;
+
+	if (session->get_remote_nth_stripable (next, PresentationInfo::Flag (PresentationInfo::Route))) {
+		switch_bank (next);
+	} else {
+		switch_bank (0);
+	}
+
+	uint32_t last = bank_start;
+	while (last < bank_start + 7 && session->get_remote_nth_stripable (last + 1, PresentationInfo::Flag (PresentationInfo::Route))) {
+		++last;
+	}
+
+	display_text (_("Bank"), string_compose (_("Tracks %1-%2"), bank_start + 1, last + 1));
+}
+
+void
 MiniLab3::set_encoder_mode (EncoderMode m)
 {
 	_encoder_mode = m;
@@ -311,7 +331,12 @@ MiniLab3::handle_cc1 (MIDI::Parser&, MIDI::EventTwoBytes* ev)
 		return;
 
 	case CCTapTempo:
-		/* Ardour has no tap-tempo primitive to hook this up to. */
+		/* Ardour has no tap-tempo primitive, so this pad is free to
+		 * be used for banking if the user enabled that.
+		 */
+		if (val != 0 && _tap_tempo_banks) {
+			next_bank_page ();
+		}
 		return;
 
 	default:
@@ -579,6 +604,7 @@ MiniLab3::get_state () const
 {
 	XMLNode& node (MIDISurface::get_state ());
 	node.set_property (X_("encoder-mode"), (int) _encoder_mode);
+	node.set_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 	return node;
 }
 
@@ -593,6 +619,8 @@ MiniLab3::set_state (const XMLNode& node, int version)
 	if (node.get_property (X_("encoder-mode"), m) && m >= EncoderBank && m <= EncoderMarkers) {
 		_encoder_mode = EncoderMode (m);
 	}
+
+	node.get_property (X_("tap-tempo-banks"), _tap_tempo_banks);
 
 	return 0;
 }

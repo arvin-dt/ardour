@@ -20,6 +20,7 @@
 #define __ardour_minilab3_gui_h__
 
 #include <ytkmm/box.h>
+#include <ytkmm/checkbutton.h>
 #include <ytkmm/comboboxtext.h>
 #include <ytkmm/label.h>
 #include <ytkmm/table.h>
@@ -38,9 +39,11 @@ class MiniLab3GUI : public Gtk::VBox
 	Gtk::Table          _table;
 	Gtk::ComboBoxText   _encoder_combo;
 	Gtk::Label          _encoder_help;
+	Gtk::CheckButton    _tap_tempo_banks;
 
 	void encoder_mode_changed ();
 	void update_help ();
+	void tap_tempo_banks_toggled ();
 };
 
 } /* namespace */
